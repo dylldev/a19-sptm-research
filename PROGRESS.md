@@ -970,3 +970,35 @@ verified safe for this codebase). Dense function, but the design looks careful:
 **No confirmed bug here** — recording this as a verified-reasonable design with one specific,
 well-scoped open question (cross-domain remove authorization) for whoever picks this up next,
 rather than either overclaiming a finding or leaving the function unexamined.
+
+---
+
+## 2026-12-30 (real TXM nonce-digest logic recovered: confirms write-once anti-replay in code, not just strings)
+
+Switched TXM's `alloc_type`/nonce investigation fully to Ghidra, and it resolves function
+boundaries far better than Hopper did for this specific binary — the same xref address that led
+into Hopper's 88KB merged blob resolves, under Ghidra, to a small, clean, real function:
+`FUN_fffffff01706f790(nonce_type, digest_ptr, digest_len)`.
+
+Confirmed in actual code (not just inferred from strings):
+- Up to **17 nonce types** (`type <= 0x10`, i.e. 0-16), each with its own 64-byte slot in a table
+  at `DAT_fffffff01702d398` (`base + type*0x40`).
+- Max digest size is **48 bytes** (`0x30`) — anything larger panics
+  (`"nonce digest too large for TXM"`).
+- Each slot stores the digest length at `+0x38` and the digest bytes at `+8`. **The length field
+  doubles as the "already set" sentinel**: if it's already nonzero, any further call for that
+  nonce type panics immediately with `"Image4: attempted to set nonce digest again"` — confirming
+  in real code (this was previously only inferred from the string alone) that this is a genuine
+  one-shot/write-once design: a nonce digest can be set exactly once per boot, full stop, with no
+  code path to clear or overwrite it afterward within this function.
+
+This is clean, correctly-designed code — no bug found here, and worth recording as a verified
+negative result: the anti-replay property for TXM's nonce digests holds at the code level, not
+just as a documented intent.
+
+**General finding about tooling, now solidly established across two different functions**:
+Ghidra's own function-boundary detection on this specific TXM binary is substantially better than
+Hopper's — Hopper repeatedly merged genuinely separate functions into one giant block (the
+88KB blob from earlier), while Ghidra cleanly separates them into their real, independent
+functions. This is now the default approach for any remaining TXM work: resolve via Ghidra's
+`procedure-references`/`xrefs`, not Hopper's.
