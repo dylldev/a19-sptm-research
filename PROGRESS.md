@@ -1777,3 +1777,37 @@ total length — the comparator being correct doesn't resolve that; it just rule
 place the bug could have been hiding. The question stays open exactly as scoped before: whether a
 shorter key that's a proper prefix of the next key is correctly rejected as out-of-order, pending
 raw-instruction or test-input verification in a future session.
+
+---
+
+## 2026-12-30 (major: found the real domain registry — SPTM, XNU, TXM, and SK are the only four domains registered in this image)
+
+Found and read SPTM's own domain registry table directly (starting around `0xfffffff0270ac860`,
+48-byte entries), finally putting real names on the numeric domain IDs this project has been
+tracking since the very first session. The table has slots for up to 20 domains (matching the
+dispatch-table bound found early in this project, `0x13 < id` panics), but **only four are
+actually populated with real names in this specific image**:
+
+- **Domain 0: `SPTM`** — SPTM registers itself as a domain (its own exception-context label is
+  `SPTM-exception`), consistent with SPTM needing to handle traps/panics originating from its
+  own code, not just from other domains calling into it.
+- **Domain 1: `XNU`** — the kernel, paired with the exception-context label `BootKC-exception`
+  (tying XNU's registered identity specifically to the boot kernel collection).
+- **Domain 2: `TXM`** — confirms TXM is itself a registered SPTM domain in its own right (not
+  just a caller that happens to use SPTM's services), with its own `TXM-exception` label.
+- **Domain 3: `SK`** — a domain name not previously seen or explained anywhere in this project;
+  its short two-letter name and its string sitting in a completely different part of the binary
+  from the other three (table entries hundreds of KB away, in the `0xfffffff02700fddb`
+  neighborhood rather than `0xfffffff02700ac..`) suggests it may have been added later or compiled
+  from a different source unit. Not yet identified precisely what "SK" stands for — flagged
+  honestly as unknown rather than guessed (candidates like "Secure Kernel" are plausible but
+  unconfirmed).
+
+Every domain slot beyond these four is entirely zeroed — this specific T8150 SPTM image only
+ever expects to talk to three or four real counterparts, not the full 20-domain capacity the
+dispatch mechanism supports. This directly fills in a detail left as a bare number
+("domain 0x18", "caller type 0x14/0x16") in several earlier entries this project — those numeric
+IDs can now, in principle, be checked against this exact table to find out which of SPTM, XNU,
+TXM or SK they actually refer to, though that specific cross-check (matching the caller-type
+values 0x14/0x16/0x18 seen in the dispatch-permission code to these domain-id slots) hasn't been
+done yet and is a good, concrete next step.
