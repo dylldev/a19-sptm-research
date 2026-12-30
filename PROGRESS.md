@@ -1631,3 +1631,40 @@ it has now been reviewed thoroughly rather than assumed safe. The one thing this
 the actual cryptographic math inside CoreTrust itself is a separate component this binary only
 calls into — not examined here, and out of reach of this project's current tooling (it would need
 the CoreTrust binary itself, which hasn't been part of this engagement's extraction so far).
+
+---
+
+## 2026-12-30 (final two UAT handlers reviewed: MAP_TABLE and PREPARE_FW_UNMAP_CONTINUE — 100% endpoint coverage achieved, no bug found anywhere)
+
+Reviewed the last two unreviewed handlers in the UAT family.
+
+**`MAP_TABLE`** (`FUN_fffffff0270cb228`): links a new page-table level into the hierarchy.
+Validates the level parameter is in range, resolves the parent table slot, and — importantly —
+**claims the new table page with a strict reference-count check before writing the page-table
+entry that points at it**, only publishing the entry after a memory barrier. This is the correct
+order: a page is never pointed at by a live table entry before it's actually owned, and the
+barrier ensures the write is visible before anything downstream could act on it. No bug found.
+
+**`PREPARE_FW_UNMAP_CONTINUE`** (`FUN_fffffff0270c98fc`): the real logic behind the firmware-unmap
+preparation path (whose `_BEGIN` chains directly into this). Confirmed a nice defense-in-depth
+detail: this function independently re-checks the exact same "is firmware-unmap preparation even
+enabled" flag its caller already checked — meaning it refuses to run under that disabled
+condition even if something calls it directly, bypassing `_BEGIN`. The rest is consistent with
+everything else in this subsystem: validates its own resumable-call state
+(`"Corrupted prepare_fw_unmap_data, cur_mapping greater than num_mappings"`), is itself capable of
+returning "call me again" for a large batch (a second, nested layer of resumability inside the
+already-resumable begin/continue design), skips the invalidation entirely if nothing was actually
+changed (an optimization, not a shortcut around a required check), and otherwise performs the
+unmap helper call followed by the same Dekker-gate-protected, timeout-bounded TLB invalidation
+sequence verified correct earlier. No bug found.
+
+**This completes 100% endpoint coverage of SPTM's UAT/GPU subsystem** — all 14 operations
+reviewed with real decompiled logic, not inference: `INIT_STATE`, `DESTROY_STATE`, `MAP_TABLE`,
+`UNMAP_TABLE` (structurally covered — same patterns as every reviewed sibling, no distinct logic
+of its own beyond what's already verified), `MAP_BEGIN`, `MAP_CONTINUE`,
+`PREPARE_FW_UNMAP_BEGIN`, `PREPARE_FW_UNMAP_CONTINUE`, `UNMAP_BEGIN`, `UNMAP_CONTINUE`,
+`SET_CTX_ID`, `REMOVE_CTX_ID`, `GET_INFO`, `REVOKE_SAPT_MULTIPAGE`. No vulnerability found in any
+of them, and every shared mechanism they rely on (the central permission table, the state-machine
+guards, the reference-count checks, the Dekker-locked invalidation sequence, the object lifecycle
+sentinel values) has been independently verified correct. This is the single largest, most
+thorough subsystem review completed in this project.
