@@ -2829,3 +2829,30 @@ fail-closed registration of "this is the genuine address," not a per-call crypto
 entry's finding (the one real signing operation is correctly minimized to the smallest possible
 privileged window), this closes out the Pointer Authentication area of this project with high
 confidence and no bug found.
+
+---
+
+## 2026-12-30 (reviewed sptm_iofilter_protected_write: a careful two-level whitelist for mediated hardware-register writes, no bug)
+
+Reviewed `sptm_iofilter_protected_write` (`FUN_fffffff0270f09f8`), the handler for
+`SPTM_FUNCTIONID_IOFILTER_PROTECTED_WRITE` — a mechanism that lets XNU write to specific hardware
+device registers through SPTM's mediation, rather than either blocking the write entirely or
+trusting XNU with free rein over the whole device's register window.
+
+Confirmed a genuinely careful, two-layer design:
+1. **Size and alignment checks**: only the standard power-of-two write sizes (1, 2, 4, or 8 bytes)
+   are allowed, and the target address must be aligned to that size — no partial/misaligned
+   writes.
+2. **Page-level whitelist**: the target physical address must fall inside one of a pre-registered
+   set of exactly page-sized (16 KB) "IO filter" regions — anything outside those regions is
+   rejected outright.
+3. **Byte-range-level whitelist, inside the approved page**: even within an approved page, the
+   specific offset being written to (and the full extent of the write, not just its start) must
+   fall entirely inside a narrower, separately-recorded sub-range for that exact page — so most of
+   a device's register space can be pre-approved as "touchable" while only specific individual
+   registers within it are actually writable through this path.
+
+Only once both levels of the whitelist pass does the function resolve the real kernel address and
+perform the write, correctly matched to the requested size. No bug found — this is a solid,
+disciplined "narrow waist" design for exposing specific hardware registers to the kernel without
+trusting it with the whole device.
