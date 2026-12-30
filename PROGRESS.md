@@ -435,3 +435,32 @@ from Hopper string search + pseudocode, no Ghidra needed for this part. Next rea
 this requires looking at actual handler implementations in detail (retype, uat, nvme, sart) and
 exactly how a dispatch table's memory is protected from the domains that don't own it — which is
 where Ghidra's better decompilation will matter most, once set up.
+
+---
+
+## 2026-12-30 (dispatch table's memory protection — a concrete attack angle)
+
+The dispatch table SPTM indexes at `0xfffffff0270adeb0` (used in `sptm_dispatch`, logged above)
+sits inside the `__LATE_CONST` segment (`0xfffffff027024000`, 589,824 bytes). Checked this
+segment's own Mach-O permissions: both its maximum AND initial permissions say
+**read+write, not execute** — i.e. by the file format alone, this memory is writable.
+
+This matches a known Apple pattern (seen in regular kernelcaches too): a `__LATE_CONST` segment
+is writable at image-load time, gets filled in during boot, and is then locked to read-only by a
+separate hardware/runtime mechanism AFTER that — not by the Mach-O's own static protection bits.
+
+**What enforces "no more writes" here, as far as we've found:** only the software check in
+`sptm_dispatch`/`sptm_register_dispatch_table` that panics on "tried registering the same
+dispatch table twice" (logged two entries up). We have NOT yet found the actual hardware
+lock-down call (something like an SPTM-internal equivalent of CTRR/KTRR that freezes this
+segment permanently). If that lock-down either (a) happens later than the double-registration
+check, (b) can be bypassed or raced, or (c) doesn't cover all of `__LATE_CONST`, then rewriting a
+dispatch table entry's handler function pointer after boot would be a direct control-flow
+hijack of the security monitor itself — not a theoretical bug, a concrete mechanism with a named
+memory region and a named guard to go test.
+
+**Concrete next step for whoever continues this:** find where/if `__LATE_CONST` actually gets
+locked to read-only in hardware (look for the function that sets up SPTM's own page-table
+protections over its own image — likely something in `sptm_bootstrap_late` or
+`sptm_bootstrap_finalize`, both already found as named functions in earlier string dumps), and
+check whether that lock-down genuinely happens before anything else could reach this table.
