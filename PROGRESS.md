@@ -4047,3 +4047,30 @@ check, no path that writes outside the 17-entry table. No bug found.
 Next: reviewing the higher-level Image4 manifest-evaluation nonce *enforcement* logic (comparing
 a manifest's anti-replay nonce against the expected value) — historically the most bug-prone part
 of Image4 trust evaluation across the whole platform.
+
+---
+
+## 2026-12-30 (reviewed TXM's manifest boot-nonce enforcement: correctly distinguishes a real mismatch from a deliberately-allowed no-nonce case, no bug)
+
+Reviewed the real boot-nonce enforcement logic inside Image4 manifest evaluation
+(`FUN_fffffff017071170`) — the function that checks whether a manifest's anti-replay nonce
+matches what the system expects before trusting it, historically one of the most bug-prone areas
+across Apple's whole Image4 implementation (this is the exact category of check that past
+jailbreak-era nonce/downgrade bypasses targeted).
+
+Confirmed the logic correctly separates three distinct outcomes:
+- **A genuine nonce mismatch** (the manifest's nonce doesn't match the system's expected value):
+  flagged as a real error, with its own distinct log message.
+- **A manifest that has no anti-replay nonce at all**: only accepted as success if the *caller*
+  explicitly passed a specific permission flag bit; without that flag, a missing nonce is treated
+  as a hard failure, not silently ignored.
+- **Any other failure to read the manifest's nonce property**: always a hard failure, regardless
+  of flags.
+
+No bug in this function's own logic: a real mismatch is never accepted, and the only way to skip
+the check is an explicit caller-supplied flag, not something an attacker-controlled manifest can
+trigger from within the manifest's own content. **Honestly left open**: this review did not trace
+where that caller-supplied "allow missing nonce" flag itself comes from or what governs when a
+caller is allowed to set it — that would be the next thing to check if this area gets revisited,
+since the real security question is which Image4 payload *types* are permitted to pass that flag,
+not this function's own comparison logic (which is correct).
