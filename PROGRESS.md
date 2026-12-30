@@ -350,3 +350,45 @@ main thing blocking deeper progress on both SPTM's `sptm_retype` and this TXM re
 diff. Ghidra itself is already installed on this Mac; it just needs `GHIDRA_INSTALL_DIR` set in
 the analysis tool's connector settings and a restart — one step only the person running this
 session can do, not something doable from inside a tool call.
+
+---
+
+## 2026-12-30 (Found the real dispatch mechanism — SPTM's permission-check gate)
+
+Kept mining `sptm_` strings past where the earlier page cut off. Found the actual dispatcher by
+name: `sptm_dispatch` (string at `0xfffffff0270158e8`), plus `sptm_register_dispatch_table` and
+a full list of registered dispatch tables as `SPTM_DISPATCH_TABLE_*` constants:
+`XNU_BOOTSTRAP`, `TXM_BOOTSTRAP`, `SK_BOOTSTRAP`, `T8110_DART_XNU`, `T8110_DART_SK`, `SART`,
+`NVME` — confirming SPTM keeps one dispatch table per caller-domain/subsystem pair, not one
+global table.
+
+Traced xrefs to the `"sptm_dispatch"` name string to the actual function body at
+`0xfffffff027103a9c` and pulled its pseudocode. This function (registering a dispatch table, and
+also handling the live call path — Hopper's output suggests these are fused/adjacent, consistent
+with the fragmentation problem logged earlier) revealed the REAL security mechanism:
+
+- Each dispatch-table entry has an 8-bit permission field at offset `+0x8` in the table-entry
+  struct.
+- Before invoking an endpoint, the dispatcher checks a bit of that field against the CALLING
+  domain's ID (seen as two cases: domain id 22 checked against bit `0x1`, domain id 20 checked
+  against bit `0x2`). If the calling domain doesn't have its bit set, it goes down the violation/
+  log path instead of calling through.
+- If the permission check passes, the actual call goes through `sub_fffffff0270b6474(table_entry,
+  ...)` — this is the real per-endpoint invocation trampoline (not yet examined itself).
+- There's also an explicit double-registration guard ("tried registering the same dispatch table
+  twice") confirming dispatch tables are set up once at boot and not supposed to change after.
+
+**Why this matters for bug-hunting:** this is SPTM's actual security boundary — the single place
+that decides whether domain A (say, the kernel) is allowed to call a given SPTM/TXM/IOMMU
+function. A bug here (wrong bitmask, wrong domain-id comparison, or a table-entry whose
+permission byte can be influenced before the check) would be a direct privilege-boundary bypass,
+not just a local logic bug. This is now the most concrete, most promising lead in the whole
+project — more concrete than the earlier `sptm_retype` lead, because we can see the actual
+enforcement code, not just an assert string referencing it.
+
+**Next step:** examine `sub_fffffff0270b6474` (the invocation trampoline) and get the exact
+struct layout being indexed (what's at offset `+0x8` of a dispatch-table entry, and what domain
+IDs 20/22/etc. actually correspond to — XNU, TXM, SK, SART, NVMe, etc.). This is squarely where
+Ghidra's proper decompiler and cross-reference tracking would help most, since Hopper's output
+here already shows signs of symbol-vs-literal confusion (e.g. a function name printed where a
+numeric domain ID should be) that a more reliable decompiler wouldn't produce.
