@@ -3152,3 +3152,26 @@ rather than assumed safe — a candidate to revisit, grouped with the two outsta
 No bug found in the logic reviewed. This is a well-ordered, correctly-barriered implementation of
 one of the most security-sensitive operations in the whole system — the thing that actually
 switches which address space is active.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_REGISTER_EXC_RETURN: despite its name, it's a pure read-only lookup, not a write — open question on where the actual value is set)
+
+Reviewed the handler for `SPTM_FUNCTIONID_REGISTER_EXC_RETURN` (`FUN_fffffff0270ced50`). Despite
+the "REGISTER" in its name, this handler performs **no write at all** — it looks up which of the
+(at most 6) known, already-registered CPUs matches the hardware ID passed in (the same per-CPU
+table built up by `SWITCH_ROOT`'s one-time device-tree registration, reviewed earlier this
+session), panics if the CPU ID isn't recognized, and simply reads back and returns a small stored
+16-bit value from that CPU's own tracking structure.
+
+This is a genuine, honestly-flagged open thread rather than a conclusion either way: the value
+being returned here (likely something related to how the CPU returns from an exception back into
+the right privilege/execution context — plausibly connected to the long-standing open question
+from earlier sessions about how SPTM's dispatch-caller-identity mechanism is actually set up,
+since that requires reading the exception vector table, which Ghidra has no defined functions
+over) must be *written* somewhere else — either during the CPU's one-time registration, or
+through a path this specific function doesn't touch. Not traced further in this pass; worth
+revisiting together with the exception-vector-table question if time allows.
+
+No bug found in what this function itself does: strict CPU-ID validation against the bounded,
+already-reviewed registration table, with a clean panic for an unrecognized CPU.
