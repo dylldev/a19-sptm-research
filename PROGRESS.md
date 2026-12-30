@@ -1039,3 +1039,36 @@ checked exhaustively at end of bootstrap); the DMA/IOMMU domain permission asymm
 per-domain RW-or-nothing gate with no per-address check); SART's region add/remove logic; and
 TXM's complete, verified nonce anti-replay design. The Hopper-vs-Ghidra tooling blocker from
 earlier in the session is fully resolved and documented for future sessions.
+
+---
+
+## 2026-12-30 (traced to SPTM's cold-boot entry; exception vector table is the real next hop for domain-identity tracing)
+
+Followed the "where does domain identity actually come from" question down to SPTM's true entry
+point. `_start`/`entry` is a thunk to `0xfffffff0270bf000` — decompiled with Ghidra, and it's
+exactly what a cold-boot entry point should be, nothing per-call:
+
+- Zeroes and rebuilds its own page tables (`TTBR0_EL1`/`TTBR1_EL1`, `TCR_EL1`, `MAIR_EL1`), clears
+  the `__LATE_CONST` region (`DAT_fffffff027024000`, the same region the dispatch table lives in
+  — confirms it's zeroed fresh at cold boot, before anything is registered into it).
+- Installs its real exception vector table: **`vbar_el1 = 0xfffffff0270bd000`**. This is the
+  actual hardware entry point for every subsequent trap into SPTM (SMC calls, exceptions from
+  lower exception levels) — not this `_start` function, which runs exactly once.
+- Derives a boot-session authentication tag from `pacga` (ARM64 pointer-authentication "generic
+  authentication" instruction) seeded with a fixed magic constant
+  (`0x535441434b475244`, ASCII "DRGKCATS" reversed — "STACKGRD" backwards, i.e. a stack-guard
+  seed), storing the result at `DAT_fffffff027120000` — almost certainly the per-boot secret used
+  elsewhere for the per-function stack canaries seen in TXM's manifest-evaluation code and
+  likely SPTM's own stack protection too.
+- Writes a sequence of `0xfeedface...`-pattern "magic" values into several debug/lockstep-related
+  system registers (`DBGBVR`/`DBGWVR`-style registers judging by the `(3,0,2,1/2/3,x)` encodings,
+  and per-core ones salted with `mpidr_el1`) — this is standard Apple practice for marking
+  hardware debug registers with a recognizable non-zero sentinel pattern, not itself
+  security-relevant.
+
+**Next concrete step** (not yet done, clearly scoped): read the actual exception vector table at
+`0xfffffff0270bd000` (a standard ARM64 16-entry table, 0x80 bytes per entry) to find which slot
+handles a synchronous exception from a lower/other execution context — that handler is where
+"which domain is calling" actually gets captured from real hardware state, closing the loop on
+whether `caller_domain` (the permission-gate check mapped earlier) can ever be influenced by
+anything other than genuine hardware context.
