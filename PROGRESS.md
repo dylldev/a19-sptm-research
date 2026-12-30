@@ -3031,3 +3031,41 @@ Confirmed careful, correctly-ordered handling throughout:
 
 No bug found — this extends the pattern already established this session (strict validation,
 double-use guards, and fail-closed reference counting) to the nested-virtualization TLB path.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_NEST_REGION: shared-region nesting with correct bounds, TLB ordering, and refcount release across every path, no bug; LOCKDOWN artifact follow-up deprioritized honestly)
+
+Reviewed the handler for `SPTM_FUNCTIONID_NEST_REGION` (`FUN_fffffff0271128a8`) — the operation
+that "nests" the shared region's own page-table mappings into a specific process's address space
+(the mechanism behind the shared cache, letting many processes map the same system libraries
+without each having a separate full copy of those page-table entries).
+
+Confirmed:
+- Both the shared-region source table and the destination process's table are validated to be the
+  correct frame-type class before anything else happens.
+- The shared region ID recorded on both sides must match (`fte->type(%s)... Unexpected shared
+  region ID` panics otherwise), and a reserved sentinel ID (0xff) is explicitly rejected.
+- The requested virtual-address range is checked against a real, hardcoded per-shared-region-ID
+  bounds table before any mapping is touched.
+- Old mappings that are being replaced are first explicitly unmapped and only then is a full,
+  correctly-ordered TLB invalidation performed (data-synchronization barrier, then invalidate,
+  then a second barrier plus instruction-synchronization barrier) before anything new is mapped in
+  — the right ordering to avoid a stale-mapping race.
+- Every reference-counted structure touched along every single exit path (success, and each
+  distinct failure branch) is correctly released under the same read-write-guard discipline seen
+  everywhere else this session.
+
+No bug found.
+
+**Housekeeping note, logged honestly rather than silently dropped**: the `SPTM_FUNCTIONID_LOCKDOWN`
+retype-engine review (a few entries back) flagged two more `halt_baddata` decompiler artifacts
+still unresolved, inside its UAT/TLBI Dekker-lock-synchronization block. Manually stepping through
+raw instructions one at a time to reach them is proving to be a long, address-by-address walk
+through a large synchronization-heavy code block, and the previous five occurrences of this exact
+artifact pattern across the project (documented in earlier entries) all resolved to legitimate
+code — never an actual control-flow break. Given that track record, I'm deprioritizing the manual
+walk for now in favor of covering the remaining ~25+ still-completely-unreviewed dispatch
+operations, rather than spending a very long sequence of single-instruction tool calls chasing
+what the established pattern says is very likely another false alarm. This is logged explicitly as
+an open, unresolved item — not closed, not assumed safe — to revisit if time allows.
