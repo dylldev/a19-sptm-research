@@ -3257,3 +3257,20 @@ branch.
 No bug found. This completes a full pass over both map/unmap primitive pairs — `MAP_PAGE` /
 `UNMAP_REGION` for leaf pages, and `MAP_TABLE` / `UNMAP_TABLE` for intermediate page-table nodes —
 with no issues found in any of the four.
+
+---
+
+## 2026-12-30 (SPTM_FUNCTIONID_UPDATE_REGION confirmed to share the same core engine already reviewed under UNMAP_REGION)
+
+Checked `SPTM_FUNCTIONID_UPDATE_REGION`'s dispatch handler (`FUN_fffffff027111188`). After a
+small parameter-bits validation, it calls the exact same underlying function
+(`FUN_fffffff027110990`) already fully reviewed under `UNMAP_REGION` a few entries back — the
+generic, bounded, callback-driven batch page engine with optimistic-concurrency retry and correct
+TLB-invalidation ordering.
+
+This means "update the permissions on a mapped region" and "unmap a region" are both implemented
+as the same generic engine, differentiated only by which "preflight"/"finalize" callback function
+pointers each dispatch wrapper supplies. Since that shared engine's correctness (bounds, callback
+validation, concurrency safety, barrier ordering, reference-count release) was already confirmed
+in the `UNMAP_REGION` entry, this operation is covered by that same review — no separate bug
+found, and no additional review needed beyond confirming the sharing itself.
