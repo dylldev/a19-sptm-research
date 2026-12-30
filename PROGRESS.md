@@ -3449,3 +3449,34 @@ No bug found in any of the actual code reviewed — only the FUNCTIONID-to-code 
 wrong, now corrected with real dispatch-table evidence rather than string-matching. The earlier
 entries describing `sptm_leaf_table_condemn_op`'s logic can be read as correct for `CONDEMN` and
 `SURT_FREE`; the standalone `UNCONDEMN_LEAF_TABLE` operation itself remains genuinely unreviewed.
+
+---
+
+## 2026-12-30 (third correction: IOFILTER_PROTECTED_WRITE's real dispatch slot is null; the hardware-write whitelist reviewed earlier is actually HIB_FINALIZE_NON_WIRED's real handler)
+
+**A third honest correction, confirming today's internal-name-string matching method was
+unreliable across the board.** Directly verifying `SPTM_FUNCTIONID_IOFILTER_PROTECTED_WRITE`'s
+real dispatch-table entry shows its handler pointer is **null (0x0)** — the same "named operation,
+no separately dispatchable handler" pattern already confirmed earlier for `GUEST_EXIT`.
+
+**The two-level (page + byte-range) hardware-write whitelist described in the earlier
+"sptm_iofilter_protected_write" entry is real code, correctly described, but wrongly attributed.**
+Its real dispatch-table owner (verified directly, name pointer immediately followed by handler
+pointer) is **`SPTM_FUNCTIONID_HIB_FINALIZE_NON_WIRED`** — the operation that finalizes
+non-wired memory state during hibernation. This is architecturally plausible on reflection: a
+hibernation-finalize step plausibly needs to write specific, pre-approved hardware registers
+(power management, display controller, etc.) as part of putting the system into or resuming from
+a low-power/hibernate state, which is exactly the kind of risky operation a size/alignment +
+double-level address whitelist would be built to guard.
+
+Correctly re-attributed: the whitelist discipline already described (power-of-two size/alignment
+validation, membership in a pre-registered set of page-sized regions, and a narrower pre-approved
+sub-range check within the page) is `HIB_FINALIZE_NON_WIRED`'s real behavior, not a standalone
+`IOFILTER_PROTECTED_WRITE` operation — which, like `GUEST_EXIT`, does not exist as a separate
+dispatch target in this build.
+
+No bug found in the actual code — only the FUNCTIONID attribution was wrong, now corrected with
+direct dispatch-table evidence. Given three consecutive misattributions today all traced back to
+the same weaker internal-debug-string-matching method (vs. the real dispatch-table byte read),
+every future `SPTM_FUNCTIONID_*` review in this project will rely exclusively on reading the
+actual dispatch table entry, with no exceptions.
