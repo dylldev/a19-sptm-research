@@ -1428,3 +1428,36 @@ anything `sart_remove_region_hw` itself checks. This is a reasoned inference fro
 well-supported pattern, not a directly traced proof for SART specifically — flagged honestly as
 such, and left as a good target for a future session with fresh budget for the large lifecycle
 function that blocked a direct check.
+
+---
+
+## 2026-12-30 (UAT lifecycle fully closed: INIT_STATE/DESTROY_STATE are symmetric, no stale-reuse gap found)
+
+Decompiled the real `INIT_STATE` (`FUN_fffffff0270cb8cc`) and `DESTROY_STATE`
+(`FUN_fffffff0270cb504`) handlers to settle the open "can a destroyed object be reused without
+a clean re-init" question flagged a few entries back. Answer: **no gap found, the design is
+fully symmetric and self-checking**:
+
+- `INIT_STATE` refuses to claim an object unless its root-table-pointer field is still the exact
+  sentinel value `0xffffffff` (`"Non-zero root table paddr in state object"` if not) — it will
+  not silently reuse an object whose previous root-table binding wasn't properly cleared.
+- `DESTROY_STATE` is the exact mirror: it resets that same field back to `0xffffffff`, and for a
+  dual-root-table object type, resets the second one too — so a destroyed object always ends up
+  in exactly the state `INIT_STATE` requires before it can be claimed again.
+- **`DESTROY_STATE` also refuses to run unless the object's context-id field is already the
+  unbound sentinel** (`-1`) — in other words, **you cannot destroy a UAT state object while it
+  still has a GPU context bound to it**; `REMOVE_CTX_ID` must run first. This closes a real gap
+  class on its own: there's no way to tear down an object out from under an active context
+  binding and leave stale context-table entries pointing at freed memory.
+- Both functions also claim/release the backing root-table page(s) through the same `1 -> 2`
+  (claimed) / `2 -> 3` (released) state transitions seen on the page-permission bitmap mechanism
+  mapped much earlier in this project, and both are wrapped in the same per-object state-guard
+  (`1` required to destroy, reset to `0`/free on success) used throughout this whole subsystem.
+
+**This closes the UAT/GPU subsystem deep-dive for this session.** Every handler in the family —
+`INIT_STATE`, `DESTROY_STATE`, `MAP_BEGIN`, `MAP_CONTINUE`, `UNMAP_BEGIN`, `UNMAP_CONTINUE`,
+`SET_CTX_ID`, `REMOVE_CTX_ID` — has now been reviewed with no bug found in any of them. Still
+open from this family: `PREPARE_FW_UNMAP_BEGIN`/`_CONTINUE`, `GET_INFO`, and
+`REVOKE_SAPT_MULTIPAGE`, plus the still-unresolved question of whether the
+`DAT_fffffff0270ac319` flag byte (which can fully skip `PREPARE_FW_UNMAP_BEGIN`'s checks) has any
+runtime writer.
