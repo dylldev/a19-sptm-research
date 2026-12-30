@@ -498,3 +498,31 @@ further — Hopper's function-boundary fragmentation and lack of computed-addres
 is installed on this Mac already; the only remaining step is setting `GHIDRA_INSTALL_DIR` on the
 analysis tool's own connector config and restarting it — a one-time setup action outside what
 this session's tools can reach.
+
+---
+
+## 2026-12-30 (dispatch table struct layout, precise offsets)
+
+Worked out the exact struct layout from the arithmetic in `sptm_dispatch`'s pseudocode (not
+just described loosely before — these are the literal byte offsets):
+
+- **Per-domain registration array** at `0xfffffff0270adeb0`: stride **16 bytes** per domain slot
+  (`base + domain_id * 0x10`). Each 16-byte slot holds: offset `+0x0` = pointer to that domain's
+  dispatch table; offset `+0x8` = a one-byte generation/registration counter (incremented, and
+  checked against zero to catch double-registration).
+- **Per-table endpoint array**: stride **24 bytes** per endpoint (`table_base + endpoint_id * 24`,
+  built in the pseudocode as `(id + id*2) * 8` = `id * 24`). Each 24-byte entry holds: offset
+  `+0x0` = the handler function pointer (what gets called through the trampoline); offset `+0x8`
+  = the one-byte permission field (bitmask checked against the calling domain). The third 8-byte
+  slot (`+0x10`) wasn't read in the code path examined — not yet identified.
+- Endpoint IDs are masked to 6 bits (`& 0x3f`) before use, so each table supports at most 64
+  endpoints — consistent with the endpoint-ID enums found earlier (NVMe, SART, etc. each had
+  fewer than a dozen IDs, well under that cap).
+
+This is as precise as this can get from static analysis without a live, booted SPTM instance:
+the actual table contents (handler addresses, permission bytes) are written into `__LATE_CONST`
+at boot time and don't exist in the file on disk — only the code that reads/writes them does.
+
+**TXM analysis up next**: moving to `txm_runtime_alloc_type`/`dealloc_type` and the nonce
+functions (`set_nonce`/`roll_nonce`/`copy_nonce`) found earlier, to look at their logic directly
+rather than just their names.
