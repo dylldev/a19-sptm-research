@@ -2732,3 +2732,14 @@ likelihood that an A19-generation chip reports one of the tight modern values (5
 one (1–4) — essentially certain given how far apart those hardware generations are, but not
 something I can point to a single confirmed number for. Logged as resolved-with-high-confidence,
 not unconditionally proven.
+
+---
+
+## 2026-12-30 (confirmed SPTM_SART_UNMAP_REGION shares the same handler already reviewed as MAP_REGION)
+
+Checked `SPTM_SART_UNMAP_REGION` separately and found it dispatches to the exact same function
+(`FUN_fffffff0270ddd74`) already fully reviewed under `SPTM_SART_MAP_REGION` two entries back —
+the handler internally branches on whether the matching region slot is already allocated (the
+unmap/free path: zeroes the SART hardware registers for that slot, drops the per-region refcount,
+decrements the active-region count) or not yet allocated (the map/allocate path, already
+reviewed). No separate review needed; already covered. No bug found in either direction.
