@@ -71,3 +71,40 @@ session before concluding a build is unobtainable.
 step once done: extract kernelcache from the real `24B119` IPSW and start SPTM/TXM analysis
 on the actual unpatched build (better than the 27.3.1 fallback plan above, which can be
 dropped).
+
+---
+
+## 2026-12-30 (kernelcache analysis started)
+
+**Got the real kernelcache for 24B119** (iPhone 17, iOS 27.2) extracted from the IPSW the user
+downloaded manually (`~/Downloads/iPhone18,3_27.2_24B119_Restore.ipsw`). Both `kernelcache.release.v57`
+and `kernelcache.research.v57` were inside it, unencrypted, IM4P-wrapped, LZFSE-compressed.
+
+**Decompression method (reusable):** `pip3 install pyimg4`, then:
+```python
+import pyimg4
+im4p = pyimg4.IM4P(open("kernelcache.research.v57","rb").read())
+im4p.payload.decompress()
+data = im4p.payload.output().data  # raw Mach-O, starts with cffaedfe
+```
+Result: 78,987,264-byte Mach-O, `MH_FILESET` (file type 12), arm64e, UUID
+`BFBA6847-653F-1CCF-1372-8865FB4A57D1`, description string `KernelManagement_host-514.40.8`.
+
+**Segments (9 total):** notably a dedicated `__DATA_SPTM` region
+(`0xfffffe0008480000`-`0xfffffe00084cc000`, 32 KB) — confirms SPTM-related data lives in its
+own segment in this build, separate from normal `__DATA`/`__DATA_CONST`.
+
+**Symbol search results (via Hopper through REA, 4700 procedures / ~9955 total names scanned):**
+- No function or string directly named `sptm`, `txm`, `gxf`, or `ppl_` — the SPTM/TXM gate-call
+  wrappers are stripped of symbol names in this kernelcache (consistent with what's publicly
+  known: these calls are usually identified by instruction pattern/address, not by name).
+- Did find real Exclave-related bundle-id strings embedded in the binary: something matching
+  `com.apple.exclave...` including an apparent SEP-manager component and an audio-related
+  Exclave component. Confirms Exclaves are live and wired into this exact build — useful for
+  scoping where Exclave/MIE boundaries sit, even without a symbol table.
+
+**Next step (not done yet):** walk the disassembly around `__DATA_SPTM` xrefs and look for the
+actual SPTM gate-call instruction sequence (likely a fixed opcode/HVC-style call into monitor
+mode) — this is slow, manual disassembly work. Needs a non-time-limited disassembler; the
+analysis so far used a 30-minute Hopper trial and intentionally stopped short of this to avoid
+racing the clock. Set up Ghidra (free, no time limit) before continuing this part.
