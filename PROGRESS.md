@@ -4818,3 +4818,50 @@ cryptographic meaning for this particular call, and it leaves open exactly where
 SPTM is involved in producing a pointer's very first valid signature. Flagged for a future
 session to check against any public Apple documentation of SPTM/PPL terminology, and to keep
 tracing where a user pointer gets its original signature if not from this call.
+
+---
+
+## 2026-12-30 (began reviewing SPTM_FUNCTIONID_RETYPE's real handler — the single most security-critical function found so far, directly gating page frame-type-entry (FTE) transitions; substantial structure mapped, full line-by-line audit not yet complete, flagged honestly as unfinished rather than cleared)
+
+Continuing the systematic sweep of previously-unreviewed `SPTM_FUNCTIONID_*` entries, confirmed
+`RETYPE`'s real handler via the dispatch-table-triple method: `FUN_fffffff02710b87c`. This is the
+function that governs changing what a physical page is allowed to be used as (its frame-type-
+entry, or FTE) — arguably the single highest-value target in this entire binary for a type-
+confusion-style bypass, and directly relevant to this project's own "Terminus" exploit work.
+
+Mapped its structure carefully (it is large — roughly 13,000 characters of decompiled C — so this
+is a substantial first pass, not a guaranteed-complete audit):
+
+- Validates the root page-table entry's type class, that the target virtual address is above the
+  reserved "page zero" region, that the caller's requested new PTE bits don't set any reserved/
+  disallowed bit (an explicit bitmask check), and that the virtual address is properly aligned
+  for this root's granule size — all with the standard panic-on-violation pattern already seen
+  throughout this project.
+- Looks up the existing leaf page-table entry for the address, and runs an extensive set of
+  permission-transition checks: whether the requested new permission bits are in the allowed set
+  for this page's current type (via a per-type bitmask lookup table), rejects certain user-facing
+  RWX-style combinations outright, and checks for a specific flag ("FNXS") that must already be
+  set before certain transitions are allowed.
+- Performs the actual update inside an atomic compare-and-swap retry loop (read old PTE, check it
+  still equals what was expected or is otherwise compatible, compute the new PTE, atomically
+  write it back, retry on contention) — including an explicit cross-check against
+  previous-permission vs. new-permission compatibility tables before allowing certain in-place
+  transitions.
+- Delegates part of the type-transition legitimacy decision to a separate function
+  (`FUN_fffffff0270c72e8`), passing the proposed new type/flags, address and size; a nonzero
+  result from that delegate aborts the fast path and retries with corrected state rather than
+  proceeding — consistent with a race-safe design.
+- On success, carefully manages reference counts on every page-table structure touched (root PT,
+  leaf PT, and the page's own FTE), using the same decrement/zero-check/double-release panic
+  pattern already confirmed safe elsewhere in SPTM today, and finally stashes transition state
+  into a per-CPU context slot for a later completion step — meaning a full retype is actually a
+  two-phase operation, with this function performing validation and the atomic update, and some
+  other function (not yet identified) performing a later commit/completion phase.
+
+**Honest status**: no bug has been confirmed, but none has been ruled out either — this function
+is dense enough, and important enough, that a single read-through does not meet this project's
+evidence bar for "no bug found." In particular, the exact bit-level math of the permission-
+compatibility tables (`DAT_fffffff02701b218`/`DAT_fffffff02701b238`) and the delegated type-
+transition validator (`FUN_fffffff0270c72e8`) have not yet been independently decompiled and
+checked. This is flagged as the clear highest-priority target for the next pass, rather than
+closed out prematurely.
