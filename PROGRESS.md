@@ -1461,3 +1461,38 @@ open from this family: `PREPARE_FW_UNMAP_BEGIN`/`_CONTINUE`, `GET_INFO`, and
 `REVOKE_SAPT_MULTIPAGE`, plus the still-unresolved question of whether the
 `DAT_fffffff0270ac319` flag byte (which can fully skip `PREPARE_FW_UNMAP_BEGIN`'s checks) has any
 runtime writer.
+
+---
+
+## 2026-12-30 (PREPARE_FW_UNMAP flag question resolved: confirmed zero genuine writes via raw P-code inspection)
+
+Settled the flag byte `DAT_fffffff0270ac319` question left open two entries back. The function
+containing the one unexamined candidate xref turned out to be enormous (about 900,000 tokens of
+raw analysis data — almost certainly a large real function in this case, not an over-merge
+artifact, given its neighbors in this address range are all substantial UAT-subsystem code) and
+wouldn't decompile to readable C through the normal path. Rather than give up, pulled the raw
+Ghidra P-code (the decompiler's own intermediate representation, before it's turned into C) for
+that function directly and searched every one of the 226 places this byte is touched anywhere in
+it.
+
+**Every single occurrence is the same pattern**: a generic `INDIRECT` marker, explicitly flagged
+`is_dead` (meaning Ghidra computed it and then determined nothing downstream ever uses the
+result), immediately following an unrelated function call. This is Ghidra's standard, conservative
+"this call might have touched any global variable somewhere" placeholder that it inserts after
+*every* call for alias-analysis safety — not a real `DAT_fffffff0270ac319 = value` assignment
+anywhere in the source. **Zero genuine writes to this byte were found in this function**,
+matching the same "reads only" result already confirmed for all 10 direct cross-references to it.
+
+This closes the question with real evidence rather than pattern-matching to other flags: this
+specific byte, like every other security-relevant flag/config byte checked in this project so
+far, has no reachable runtime writer anywhere in this binary. The `PREPARE_FW_UNMAP_BEGIN` full-skip
+path it gates is consistent with being a genuine boot-time hardware-capability switch, not
+something any calling domain could ever flip.
+
+**All items flagged as open in the last full status summary are now resolved**: the UAT/GPU
+object lifecycle (closed, no gap), the config-flag writer question (closed, zero writers
+confirmed), and the SART cross-domain question (closed with a reasoned, clearly-labeled
+inference). Remaining unreviewed in the UAT family: `GET_INFO` and `REVOKE_SAPT_MULTIPAGE` — both
+lower-priority than what's been covered, since `GET_INFO` is very unlikely to be a mutating
+operation by its name, and `REVOKE_SAPT_MULTIPAGE` is the next reasonable target if continuing
+this specific subsystem further.
