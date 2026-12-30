@@ -5035,3 +5035,28 @@ Confirmed real, meaningful guardrails:
 
 **No bug found anywhere in `NEST_REGION`** after a complete read. Continuing the sweep of
 unreviewed function IDs next.
+
+---
+
+## 2026-12-30 (completed review of SPTM_FUNCTIONID_UNNEST_REGION: caught another decompiler-mangled-atomic-instruction case, verified via raw instructions that the real update is a genuine atomic compare-and-swap; no bug)
+
+Confirmed and reviewed `UNNEST_REGION`'s real handler (`FUN_fffffff027112ff4`). Despite the name,
+it turns out to be a small, focused operation: it validates both caller-supplied bitmasks only
+touch allowed (non-reserved) flag bits, then updates a specific set of permission/attribute flag
+bits on the target page's frame-type-entry structure (clear the bits selected by one mask, set
+them from the other) — a flag-toggle operation, not a full structural unnest of page-table
+entries.
+
+**Another decompiler blind spot caught**: the decompiled C showed the flag update as a plain,
+non-atomic read-modify-write wrapped in a loop whose exit condition compared a variable to
+itself (always false) — exactly the kind of suspicious, degenerate pattern already seen today
+with hidden/garbled real instructions. Checked the real raw ARM64 instructions directly instead
+of trusting the decompile, and found the actual update uses **`CASH`, ARM's atomic half-word
+compare-and-swap instruction** — meaning the real update genuinely is atomic and race-safe; the
+decompiler simply failed to represent the CAS semantics correctly in its C output. No bug: this
+is the fourth time today that trusting raw instructions over the decompiler's output was the
+right call rather than reporting a false race-condition finding.
+
+This closes out `UNNEST_REGION` with no bug found, and reinforces this project's standing rule to
+verify any suspicious-looking decompiled control flow against raw instructions before concluding
+anything, bug or clean.
