@@ -2106,3 +2106,30 @@ No bug found. This closes out the map/unmap pair as a matched set: both the "cre
 and "remove a mapping" operations have now been directly read and reviewed, use the same
 underlying primitives already independently verified correct, and are internally consistent with
 each other.
+
+---
+
+## 2026-12-30 (closed: reviewed the shared page-table-walk primitive underlying both map and unmap)
+
+Reviewed `FUN_fffffff0270fe9b0`, the function both the core map and unmap operations (reviewed in
+the previous two entries) call to walk down from a root page table to the specific table page at
+a target level. This is the foundational primitive those two operations are built on.
+
+Confirmed it: takes a proper shared lock on the intermediate table page as it walks (unless it's
+already the root), validates each entry's valid/table bits and permission bits before trusting
+it, requires the resolved frame's type to belong to the correct type class (page-table-class),
+and — most interestingly — has a **dedicated check specifically preventing a "shared region" page
+table from being walked as if it were an ordinary one** (panicking with
+`"XNU_PAGE_TABLE frame found while walking Shared Region page tables"` when a root marked as a
+shared-region root encounters a child of the ordinary kind). The shared region is the special
+memory area the OS uses to share common library code across every process's address space, and
+mixing it up with ordinary per-process page tables is exactly the sort of category confusion that
+could matter for isolation between processes — confirmed this is explicitly guarded against, not
+left implicit. It also checks that a resolved table-page's own recorded level matches the level
+the walk expected, guarding against a stale or mismatched page being reused somewhere it
+shouldn't be.
+
+No bug found. This closes out the review of SPTM's core generic CPU mapping machinery as a
+coherent whole: the walk primitive, the map operation, the unmap operation, and the reference-
+count helpers they all share have now all been directly read and found to be internally
+consistent and fail-closed.
