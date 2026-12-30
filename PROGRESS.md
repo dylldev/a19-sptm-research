@@ -1811,3 +1811,23 @@ IDs can now, in principle, be checked against this exact table to find out which
 TXM or SK they actually refer to, though that specific cross-check (matching the caller-type
 values 0x14/0x16/0x18 seen in the dispatch-permission code to these domain-id slots) hasn't been
 done yet and is a good, concrete next step.
+
+---
+
+## 2026-12-30 (Oh no, I spilled the coffee — correction: the domain table does NOT explain SART's ownership check; that question is still open)
+
+Followed up on the previous entry's "good next step" by checking what code actually reads the
+domain registry table — and the hypothesis was wrong. The xrefs near that address belong to
+`DAT_fffffff0270ac868`, a much larger shared global structure, and the function examined
+(`FUN_fffffff0270de794`) turned out to be something unrelated entirely: a generic bitfield
+decoder that reads SART's own hardware register layout (address/size/granule fields, each
+described by an offset+shift+mask triple) from a device-tree-style firmware descriptor. It has
+nothing to do with domain identity or ownership.
+
+**What still stands**: the domain-name table itself (SPTM, XNU, TXM, SK) was read directly as raw
+bytes and is real, verified data — that finding is unaffected. **What doesn't stand**: the
+follow-on guess that this table might explain SART's missing cross-domain ownership check. That
+connection was speculative and turned out to be false once actually checked, rather than being
+confirmed by code. The SART ownership question remains exactly where the earlier
+reasoned-but-not-traced conclusion left it — not reopened, not newly resolved, just correctly
+back to its prior status after a dead-end side branch.
