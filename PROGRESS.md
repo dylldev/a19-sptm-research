@@ -4430,3 +4430,21 @@ broader pattern.
 
 This completes today's detailed review of TXM's handler-array entries and the chip-identity
 dispatch chain. No bug found in any of it.
+
+---
+
+## 2026-12-30 (checking the binary's lowest address for the entry gate instead found a profile-UUID allowlist check; correctly bounded, no bug, but not the gate)
+
+Tried a different approach to find TXM's real external entry gate: checked the function at the
+very lowest address in the binary (`0xfffffff017030000`), on the theory that a firmware monitor's
+real hardware-invoked entry vector is often placed at a fixed, low offset. It wasn't the entry
+gate — it turned out to be **a profile-UUID allowlist check**: parses a UUID string from a
+"profile" structure, hex-decodes it into 16 raw bytes with a correctly bounds-checked write loop,
+then compares it against a small, fixed, hardcoded list of roughly 25 allowed UUIDs embedded in
+the binary, rejecting (via panic) anything not on the list. Both the hex-decode bounds check and
+the list-comparison loop's exit condition are correct; no bug. This is a genuinely interesting,
+previously-unseen mechanism — TXM only accepts a small, fixed allowlist of named configuration
+profiles by UUID — but it isn't the Image4 dispatch entry gate being searched for. That search
+continues; the lowest-address heuristic didn't pan out, so the next approach should look at
+special Mach-O load-command sections (entitlement/GXF-vector sections) rather than code address
+order.
