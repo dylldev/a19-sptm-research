@@ -1299,3 +1299,46 @@ Only its name was wrong. Logging the correction plainly rather than leaving the 
 mislabeled. `MAP_BEGIN` itself (`FUN_fffffff0270caa60`) has not yet been fully reviewed beyond
 this initial read — a reasonable next small task, though lower priority than before since its
 purpose now looks like simple, bounded-input state setup rather than the core per-page logic.
+
+---
+
+## 2026-12-30 (GPU context-ID binding and teardown reviewed: write-once binding, capability-style removal, correct TLB invalidation)
+
+Decompiled the real `SET_CTX_ID` and `REMOVE_CTX_ID` handlers (`FUN_fffffff0270c82a4` and
+`FUN_fffffff0270c7acc`), the mechanism that isolates one GPU address-space context from another.
+Both are substantial, careful, and no bug was found in either:
+
+**SET_CTX_ID**: binds a context ID (0-63) to a UAT state object **exactly once** — the object's
+context-id field starts at sentinel `-1`/`0xffff`, and any attempt to set it again hits a hard
+panic rather than silently rebinding. Before accepting the bind, it also checks the *global*
+per-context-ID table slot isn't already claimed by a different object — so collision is checked
+in both directions (an object can't get two IDs, and an ID can't belong to two objects at once).
+A special "Shared Mode" object type has its own extra validation
+(`"Accessing Shared Mode global data outside Shared Mode"`) before being allowed to bind. All of
+this happens under the same short-held, per-CPU-identity-tagged lock pattern seen everywhere else
+in SPTM, with the same state-machine guard (object must be in state `1`, moves to `2`) protecting
+the whole operation.
+
+**REMOVE_CTX_ID**: reads the context ID to remove **from the object itself**, not from a
+caller-supplied id argument — meaning a caller can only ever unbind the context already attached
+to the specific object handle it holds, not name an arbitrary context ID belonging to someone
+else's object. This is the right shape for a capability-style access model, assuming (as
+established elsewhere) that handle issuance is itself properly gated. Before invalidating, it
+checks the TTBAT entries for that context are marked valid in both directions first
+(`"Valid context ID but the TTBAT already contains invalid entries"`), clears them, and then
+performs a real ASID-scoped TLB invalidate for that specific context, using a software
+"Dekker gate"/"Dekker lock" (the actual string names used in the panic text — a classic two-party
+mutual-exclusion algorithm) with an explicit cycle-counted timeout rather than an unbounded spin,
+to coordinate the invalidation safely against whatever runs in parallel. **This confirms SPTM
+does perform a real, correctly-ordered TLB invalidation as part of context teardown** — exactly
+the cleanup step that would need to be missing or ordered wrong for stale cached translations to
+allow access after a context is unbound. It isn't missing, and the validity/ordering checks
+around it are explicit panics, not best-effort skips.
+
+**Status of the UAT/GPU subsystem deep-dive**: `MAP_CONTINUE` (the real per-page mapping logic),
+`SET_CTX_ID`, and `REMOVE_CTX_ID` are now fully reviewed with no bug found in any of them — this
+is a well-defended subsystem. Remaining unreviewed in this family: `MAP_BEGIN`'s own full body
+(partially read), `UNMAP_BEGIN`/`UNMAP_CONTINUE`, `PREPARE_FW_UNMAP_BEGIN`/`_CONTINUE`, `GET_INFO`,
+and `REVOKE_SAPT_MULTIPAGE` — the unmap/firmware-unmap pair is the most natural next target, since
+unmap paths are where a missing invalidate-before-reuse bug would most likely hide if one exists
+anywhere in this subsystem.
