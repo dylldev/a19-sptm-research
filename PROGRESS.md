@@ -2251,3 +2251,36 @@ pre-multiprocessing bootstrap handoff — not something a normal post-boot calle
 untrusted, can ever reach. This closes the question raised two entries ago. It was worth the
 careful, honest escalation rather than a guess either way: the evidence needed to actually settle
 it (the dispatch table's real contents) wasn't available until this entry, and now it is.
+
+---
+
+## 2026-12-30 (reviewed sptm_bootstrap_finalize: the critical end-of-bootstrap gate, confirms no untyped frames can slip through; one more decompiler artifact resolved)
+
+Reviewed `sptm_bootstrap_finalize` (`FUN_fffffff0270fbd88`), the function that formally ends
+SPTM's bootstrap phase. This is a genuinely important integrity check:
+
+1. **It scans every "available" physical memory range from the boot memory map and verifies
+   every single frame in it has actually been given a real type** — panicking with
+   `"Frame has been left untyped during bootstrap"` if even one frame was missed. This closes
+   off exactly the kind of gap that would matter most: a physical page that nobody claimed
+   ownership of during setup, left in an undefined state that something could later exploit.
+2. It then **announces the next bootstrap stage** (setting a new bit in the same stage bitmask
+   examined in the last two entries) — this is the literal code path where
+   `bootstrap_stage_announce`'s logic lives inline, confirmed directly: it checks the stage
+   hasn't already been announced before setting the bit, consistent with the one-way ratchet
+   design confirmed earlier.
+3. On a chip with a GPU/UAT instance present, it does substantially more: validates the UAT's
+   key pointers aren't null, walks the central shared permission table (the same one tying
+   together GPU, DMA/IOMMU and page-retype permissions, confirmed several times this session) to
+   populate initial DRAM-wide permission bits, and separately walks a list of special handoff
+   regions to set their correct permission class.
+4. Hit one more occurrence of the same decompiler artifact already resolved once this session
+   (a `halt_baddata` marker appearing right after a data-synchronization barrier). Checked the
+   raw instructions directly again rather than assuming: confirmed it's simply the function's
+   normal, clean exit (restore saved registers, return) — no real issue, same tooling quirk as
+   before.
+
+No bug found. This closes the loop on the bootstrap-stage investigation from the last three
+entries: the stage-announcement mechanism, its one-way design, and the specific place where the
+stage this session was most concerned about gets announced have all now been directly read and
+confirmed to behave exactly as the architecture requires.
