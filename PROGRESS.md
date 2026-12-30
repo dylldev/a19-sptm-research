@@ -392,3 +392,46 @@ IDs 20/22/etc. actually correspond to — XNU, TXM, SK, SART, NVMe, etc.). This 
 Ghidra's proper decompiler and cross-reference tracking would help most, since Hopper's output
 here already shows signs of symbol-vs-literal confusion (e.g. a function name printed where a
 numeric domain ID should be) that a more reliable decompiler wouldn't produce.
+
+---
+
+## 2026-12-30 (SPTM call trampoline confirmed — full dispatch path now traced end to end)
+
+Examined `sub_fffffff0270b6474`, the function the permission-checked dispatcher calls into
+(logged in the previous entry). This IS the real per-endpoint invocation trampoline:
+
+- Reads a per-CPU state pointer via `mrs x8, s3_6_c15_c11_1` (a system register SPTM reserves
+  for its own per-core scratch data).
+- Restores 7 argument registers (x1–x7) from saved caller state at fixed offsets
+  (`+0x48`..`+0x78`) in that per-CPU struct — this is argument marshaling: the caller's original
+  register arguments, saved when it trapped into SPTM, get reloaded here.
+- Toggles interrupt masking around the call (`msr daif, x10` then back to fully masked with
+  `daifset, 0xf` right after).
+- **Calls the handler through a function pointer passed in as the first argument: `(r11)()`.**
+  This confirms SPTM's dispatch-table entries store real function pointers, and the whole
+  mechanism is: permission check in `sptm_dispatch` → passes → call here → indirect call to the
+  actual per-endpoint handler.
+- Saves the return value plus 7 more output registers back into the per-CPU struct at offsets
+  `+0xb40`..`+0xb78` for the caller to read on return.
+
+**Full dispatch path now understood, end to end:**
+caller traps in with a (domain, table, endpoint_id, args) → `sptm_dispatch` looks up the table
+entry, checks the calling domain's permission bit against the entry's permission byte at `+0x8`
+→ if allowed, calls this trampoline with the entry's function pointer → trampoline marshals
+registers and calls the real handler → result marshaled back out.
+
+**Where a bug would have to be, now that the path is fully mapped:**
+1. The permission bitmask check itself (wrong bit, wrong domain-ID-to-bit mapping, or a
+   TOCTOU window where the entry's permission byte is read before the handler pointer and could
+   change between the two reads).
+2. The handler function pointer in the table entry — if anything other than
+   `sptm_register_dispatch_table` (boot-time only, per the double-registration guard found
+   earlier) can reach that memory, it's a direct control-flow hijack primitive.
+3. Any individual handler itself (e.g. `sptm_retype`, still not fully examined — logged as the
+   earlier lead).
+
+This is now a complete, well-documented map of SPTM's core security boundary, built entirely
+from Hopper string search + pseudocode, no Ghidra needed for this part. Next real step beyond
+this requires looking at actual handler implementations in detail (retype, uat, nvme, sart) and
+exactly how a dispatch table's memory is protected from the domains that don't own it — which is
+where Ghidra's better decompilation will matter most, once set up.
