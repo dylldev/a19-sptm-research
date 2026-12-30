@@ -2876,3 +2876,54 @@ Confirmed this reuses the exact same safety discipline already verified for the 
 
 No bug found. This extends confidence in the ASID-management discipline already confirmed this
 session to a second, previously-unreviewed allocation path that uses it.
+
+---
+
+## 2026-12-30 (major finding: SPTM_FUNCTIONID_LOCKDOWN's handler is the real generic frame-retype engine; corrects/extends the earlier RETYPE finding)
+
+Reviewed the handler for `SPTM_FUNCTIONID_LOCKDOWN` (`FUN_fffffff02710a90c`). This turned out to
+be one of the most important functions reviewed this session: its own internal panic text
+literally names `sptm_retype()`, and its structure exactly matches what has been pieced together
+indirectly all session — it is **the real generic engine that changes a physical memory frame's
+type/ownership**, the single place that actually calls into the type-specific `_retype_out` and
+`_retype_in` handler tables (all 10 of which were fully reviewed earlier this session).
+
+**This corrects/sharpens an earlier-session finding.** It was previously established that
+`SPTM_FUNCTIONID_RETYPE`'s own dispatch table entry points to a *different*, separate function
+(`FUN_fffffff02710b87c`) — re-confirmed again just now by reading the real dispatch table bytes.
+That conclusion still stands and is now better understood: `RETYPE` is a narrower, separate
+operation (an in-place page-table permission update), while the full, heavyweight "change this
+frame's fundamental type" engine — the one all the ownership-domain logic from this entire session
+plugs into — is reached through the differently-named `LOCKDOWN` operation instead. Two distinct
+dispatch IDs, two genuinely different code paths; this session's "RETYPE's real handler" finding
+was correct but incomplete without this piece.
+
+**What the engine itself confirms, reviewed directly in this pass**:
+- Target address must be page-aligned and within the valid DRAM range.
+- Both the current and the requested new type must be within the valid type-table bound (the
+  table of ~68 known types referenced throughout this session).
+- The frame's own tracking entry must not already be held/in-use — fails closed with
+  "Frame expected to have been acquired has not been acquired" if a double-use is attempted.
+- A same-physical-page double check: the current type recorded in the frame's own entry must
+  match what's expected, and (for operations crossing a privilege/domain boundary) an extra
+  "calling domain owns this frame" check is enforced, panicking otherwise.
+- A transition table (the same per-type attribute table discovered earlier this session, now seen
+  used directly for a bitmap check) must mark the specific old-type → new-type transition as
+  actually allowed before anything proceeds.
+- Only after all of that does it dispatch through the `_retype_out` handler for the old type and
+  the `_retype_in` handler for the new type (the 10 handlers already fully reviewed this session),
+  then correctly copies forward only the specific metadata bits the per-type preserve/clear
+  bitmask says to keep, zeroing the rest — consistent with, and now directly observed in the real
+  retype engine itself, the metadata-table logic inferred indirectly in an earlier entry.
+- For CPU-mapped pages needing it, performs TLB invalidation with careful Dekker-style lock
+  synchronization against the GPU/UAT side, panicking on failure or timeout
+  ("Failed to verify TLBI", "UAT Dekker lock acquisition timed out").
+- Finally updates a separate, DRAM-wide coarse permission bitmap (SAPT) using a lock-free
+  compare-and-swap loop, which only proceeds once a bootstrap-stage check confirms SAPT itself has
+  been initialized ("SAPT not bootstrapped" panic otherwise).
+
+No bug found in the logic reviewed so far. This function is dense and still has two more
+decompiler "bad instruction" artifacts flagged right at the tail of that SAPT update loop — being
+resolved via raw instructions now, to be logged as a follow-up once confirmed, continuing this
+session's established practice of verifying every such artifact directly rather than trusting the
+pseudocode.
