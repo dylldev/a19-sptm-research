@@ -4975,3 +4975,35 @@ Finished reading the remainder of `MAP_PAGE`'s real handler. The rest of the fun
 **No bug found anywhere in `MAP_PAGE`** after a complete read. This closes out this function with
 the same confidence level as the other fully-reviewed SPTM operations today. Continuing the
 breadth sweep of unreviewed function IDs next.
+
+---
+
+## 2026-12-30 (reviewed SWITCH_ROOT's real handler: confirmed it is a one-time-per-CPU bootstrap/registration step, not a per-call TTBR0 hardware switch -- cross-checked against REGISTER_CPU to rule out a misread dispatch table; no bug, but another naming-vs-behavior surprise worth flagging)
+
+Confirmed `SWITCH_ROOT`'s real handler via the dispatch-table-triple method: `FUN_fffffff0270ce544`.
+Its actual behavior was initially surprising enough (no visible `TTBR0_EL1` write anywhere, and
+an aggressive early-return guard) that it was worth double-checking for a dispatch-table misread
+before trusting the result — so `REGISTER_CPU`'s own triple was independently confirmed
+(`FUN_fffffff0270d2334`, which genuinely does register/validate `VBAR_EL1` against the
+"BootKC-rx" code range), proving the two function IDs are correctly distinct and there was no
+mix-up.
+
+`SWITCH_ROOT`'s real handler: on entry, checks whether the given CPU identifier has already been
+registered (checked against up to 5 fixed per-stage slots, matching this chip's small CPU count);
+**if already registered, it returns immediately and does nothing else.** Only on a CPU's very
+first call does it walk the device tree's `/cpus` node, locate the matching CPU by its hardware
+ID, read its `cpu-impl-reg`/`acc-impl-reg`/`cpm-impl-reg` MMIO register regions, and cache them
+into a fixed per-CPU table — then returns. No page-table-root switch (no `TTBR0_EL1`/`TTBR1_EL1`
+write, no ASID change) appears anywhere in this function.
+
+**Interpretation, carefully hedged**: this is most likely a *one-time-per-CPU bootstrap/
+registration* step — not the function actually invoked on every ordinary address-space switch.
+The real, frequent TTBR0 write for routine context switches is an ordinary, non-privileged ARM64
+system-register write that XNU can legitimately perform directly without SPTM's mediation; SPTM's
+real security role (already seen throughout today's `CONFIGURE_ROOT`, `MAP_PAGE`, and `RETYPE`
+reviews) is to control *what a given root is allowed to contain and how it may be reconfigured*,
+not to perform the hardware switch instruction itself on SPTM's behalf. If so, "SWITCH_ROOT" is
+better understood as "register a CPU as eligible to use a given root, the first time it does," a
+similar naming-vs-literal-behavior gap to today's earlier `SIGN_USER_POINTER`/`AUTH_USER_POINTER`
+finding. No bug found; flagged for confirmation if a public Apple source ever clarifies the
+intended semantics of this call.
