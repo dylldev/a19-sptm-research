@@ -2949,3 +2949,34 @@ including the rollback path, and is consistent throughout.
 No bug found. This is a well-designed concurrency-safe bulk operation, correctly distinguishing
 "ordinary race, handle gracefully" from "security invariant violated, panic" — the same careful
 judgment calls seen in other parts of SPTM reviewed this session.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SWITCH_ROOT's handler: it's actually a one-time per-CPU device-tree registration step, not the hardware root-table switch itself — open question flagged)
+
+Reviewed the handler for `SPTM_FUNCTIONID_SWITCH_ROOT` (`FUN_fffffff0270ce544`), re-confirming
+via the real dispatch table bytes that this is a separate function from `REGISTER_CPU`'s own
+handler (`FUN_fffffff0270d2334`) — so this isn't a mixed-up table entry, the content really is
+what's dispatched under the "SWITCH_ROOT" name.
+
+**What it actually does, surprisingly, does not match its name on first read**: it looks up the
+calling CPU's hardware ID in the `/cpus` device-tree node, and — only the *first* time a given
+physical CPU ID is seen (checked against up to 5 previously-registered CPU slots; a bounded
+maximum of 6 CPUs total, panicking if exceeded) — reads that CPU's three implementation-specific
+hardware register regions (`cpu-impl-reg`, `acc-impl-reg`, `cpm-impl-reg`) from the device tree and
+caches their addresses in a global per-CPU table. If the calling CPU was already registered, the
+function does nothing and returns immediately.
+
+**No actual page-table-root-switching hardware instruction appears anywhere in this function** —
+no write to the ARM translation-table-base registers. This means either: (a) the real hardware
+root-switch happens through a separate, non-dispatched mechanism (plausibly tied to the
+long-standing open question from earlier sessions about the exception-vector-table/dispatch-caller
+-identity mechanism, which this project has not been able to fully trace with static analysis
+alone), with this dispatch ID's real job being to guarantee a CPU is known/registered before that
+can safely happen; or (b) the actual register write is reached only through a call this review
+didn't follow far enough. Flagging this honestly as an open question rather than asserting either
+way — worth a second pass tracing where this function's caller sits and what happens immediately
+around actual root-switch events, if time allows.
+
+No security issue found in what was reviewed: the per-CPU registration itself is correctly bounded
+(max 6 CPUs) and idempotent (never re-registers or double-allocates a slot for the same CPU ID).
