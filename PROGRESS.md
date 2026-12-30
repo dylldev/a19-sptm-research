@@ -1760,3 +1760,20 @@ strings `"abc"` and `"abcd"`, in that order) are correctly rejected as out-of-ca
 genuine canonical-CBOR-ambiguity weakness (not necessarily by itself exploitable without a
 further place that relies on strict canonical form, but worth knowing precisely rather than
 guessing).
+
+---
+
+## 2026-12-30 (confirmed the underlying comparator is a correct vectorized memcmp; the open question stays exactly where it was)
+
+Checked `FUN_fffffff01703e0d0`, the raw comparator the entitlement-key-ordering check calls. It's
+a correctly implemented NEON-vectorized `memcmp`: compares exactly as many bytes as it's told to,
+returns `0` for an exact match over that length, or the signed byte difference at the first
+mismatch otherwise. No bug in this primitive itself — it has no concept of "which input is
+longer," since it only ever compares the length it's given.
+
+This confirms the open question from the previous entry is purely about how the *calling* code
+(`FUN_fffffff017075e58`) handles the tie-break when two keys share a common prefix of unequal
+total length — the comparator being correct doesn't resolve that; it just rules out one possible
+place the bug could have been hiding. The question stays open exactly as scoped before: whether a
+shorter key that's a proper prefix of the next key is correctly rejected as out-of-order, pending
+raw-instruction or test-input verification in a future session.
