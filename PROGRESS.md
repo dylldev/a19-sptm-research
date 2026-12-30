@@ -2438,3 +2438,34 @@ the logic that reads them.
 entries ago — the single most load-bearing counter protecting kernel code from being retyped out
 from under a still-writable mapping of it is protected by two independent, mutually reinforcing
 checks, both confirmed directly.
+
+---
+
+## 2026-12-30 (new thread: reviewed cpu_root_table_retype_out — VMID/hypervisor root-table and shared-region double-free protection, no bug found)
+
+Reviewed `cpu_root_table_retype_out` (`FUN_fffffff0270fd974`), which handles retyping a frame
+away from three related root-page-table categories. This opened a genuinely new area for this
+project: how SPTM manages VMID-tagged hypervisor page-table roots (used for virtualization/guest
+execution contexts).
+
+1. **VMID-tagged root tables (type 0x21)**: on retype-out, writes the real ARM virtualization
+   register (VTTBR_EL2) with the table's VMID, issues a correctly-barriered TLB invalidation for
+   that specific VMID, then clears that VMID's bit in a global allocation bitmap
+   (`sptm_vmid_bitmap`) — **and panics if the bit was already clear**, which is exactly the
+   double-free check that matters here: without it, two different guest/VM contexts could end up
+   sharing the same VMID, which is a classic class of hypervisor bug (stale TLB entries from one
+   guest becoming visible to, or confusable with, another). Confirmed present and fail-closed.
+2. **Shared-region root tables (type 0x13)**: requires zero remaining users (`user_refcnt` must
+   be 0) before allowing the retype, then recycles the shared-region-ID slot through what's
+   effectively a lock-free free-list push (load-linked/store-conditional retry loop) — and panics
+   if the slot's recorded state wasn't already correctly marked as in-use, again a direct
+   double-free guard on reusing shared-region IDs. This connects to the shared-region
+   category-confusion guard found earlier in the page-table-walk primitive — together they cover
+   both "don't walk a shared-region table as the wrong type" and "don't let two live users collide
+   over the same shared-region slot."
+3. **Type 0x12** delegates to a different helper depending on exactly which two new types it's
+   allowed to become, rejecting any other target with an explicit panic.
+
+No bug found. This is a new, previously-unreviewed piece of SPTM's hypervisor/shared-cache
+support, and it holds the same discipline seen everywhere else this session: fail-closed checks
+on every double-free-shaped risk, not just the common memory-ownership ones.
