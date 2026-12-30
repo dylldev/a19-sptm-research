@@ -1002,3 +1002,40 @@ Hopper's — Hopper repeatedly merged genuinely separate functions into one gian
 88KB blob from earlier), while Ghidra cleanly separates them into their real, independent
 functions. This is now the default approach for any remaining TXM work: resolve via Ghidra's
 `procedure-references`/`xrefs`, not Hopper's.
+
+---
+
+## 2026-12-30 (manifest-level nonce anti-replay check recovered: ties directly to the write-once digest store)
+
+Decompiled the real manifest nonce-enforcement function (`FUN_fffffff017071170`) with Ghidra.
+This is the function that checks a signed IMG4 manifest's anti-replay nonce against what's
+actually stored on-device — the piece that actually prevents replaying an old, validly-signed
+manifest. Confirmed flow:
+
+1. Try to read the nonce field out of the manifest being evaluated.
+2. If that field is genuinely absent (a specific error code) **and** a caller-supplied policy
+   flag allows it, that's treated as acceptable, not a failure — some manifest/image types are
+   legitimately allowed to skip anti-replay. Any other failure to read it is a hard error.
+3. If present, and the caller didn't supply a nonce value to compare against directly, fetch
+   "the nonce from the expert" for the matching nonce type — this is the read side of the same
+   per-type digest store `txm_runtime_set_nonce` writes into (confirmed in the previous entry):
+   one 64-byte slot per nonce type, write-once per boot.
+4. Compare the manifest's nonce against that stored value; any mismatch is rejected
+   (`"manifest evaluation: '%c%c%c%c' mismatch"`).
+5. The function has its own local stack canary, checked before returning, independent of the
+   compiler's normal stack protector — a second, function-specific overflow check on top of the
+   usual one, consistent with TXM treating manifest evaluation as especially sensitive code.
+
+This closes the loop on the nonce subsystem: the write-once digest store (previous entry) and
+this read/compare function together are a complete, coherent anti-replay design, each piece
+behaving exactly as its strings suggested, confirmed in real decompiled logic rather than
+inferred. No bug found in either half.
+
+**Session summary of concrete, logic-level findings today** (all pushed): SPTM's dispatch
+mechanism including the real caller-type permission check and its correction; the NVMe mapping
+function's CAS-guarded page validation; the working theory that `sptm_retype` is inlined, not
+standalone; the real page-permission bootstrap/lockdown mechanism (2-bit bitmap, CAS-guarded,
+checked exhaustively at end of bootstrap); the DMA/IOMMU domain permission asymmetry (static
+per-domain RW-or-nothing gate with no per-address check); SART's region add/remove logic; and
+TXM's complete, verified nonce anti-replay design. The Hopper-vs-Ghidra tooling blocker from
+earlier in the session is fully resolved and documented for future sessions.
