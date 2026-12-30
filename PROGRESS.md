@@ -3380,3 +3380,34 @@ decompiler silently dropped a signing instruction the same way it did for `SIGN_
 entirety, a slot/resource-reservation operation structurally identical to the real `SURT_ALLOC`
 pattern. Left open, honestly, for a future pass: what resource this specific allocation actually
 reserves, and where the real per-pointer signing work for a "batch" of pointers happens.
+
+---
+
+## 2026-12-30 (resolves the open question: SET_SHARED_REGION, not BATCH_SIGN_USER_POINTER, is the real batch pointer-signing operation)
+
+Reviewed `SPTM_FUNCTIONID_SET_SHARED_REGION`'s handler (`FUN_fffffff027114948`) — and this
+resolves the open question from the last two entries. The decompiled pseudocode shows this
+function validating a batch of up to 64 entries, requiring interrupts already disabled, enabling
+the same privileged alternate-signing-key control bit confirmed earlier today in the
+`SIGN_USER_POINTER` review, running what the decompiler renders as a plain flat copy loop into a
+per-CPU table, then disabling that same bit again.
+
+**The flat copy loop is exactly the same kind of decompiler misrepresentation already caught
+earlier today**: this function's real address range contains one of the three real `pacda`
+(hardware pointer-sign) instructions found anywhere in the whole binary, confirmed directly
+against the earlier full instruction search rather than assumed. The decompiler collapsed a
+real "sign this pointer, then store it" operation per loop entry into what reads as a bare copy.
+
+**This means `SET_SHARED_REGION` — not `BATCH_SIGN_USER_POINTER`, whose real behavior was flagged
+as an open question in the previous two entries — is where batch pointer signing actually
+happens.** The privileged signing-key window here is scoped to the whole batch (up to 64 entries)
+rather than one instruction at a time, but this is still sound: interrupts are required to already
+be disabled for the entire call, so nothing else can run and observe or abuse the elevated key
+context during that window, however many entries are being processed.
+
+No bug found. This closes the loop on today's pointer-authentication investigation: signing
+happens correctly and with a disciplined, interrupt-protected key window in both the single-
+pointer (`SIGN_USER_POINTER`) and batch (`SET_SHARED_REGION`) cases, verification requires no
+protected code at all (confirmed earlier today), and `BATCH_SIGN_USER_POINTER`'s real purpose
+remains a genuinely separate, still-open question — it is not the batch-signing operation its
+name suggests.
