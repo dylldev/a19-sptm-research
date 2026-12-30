@@ -2497,3 +2497,21 @@ third identity space this project hadn't looked at yet:
 double-allocation checks on the claim side, matching the double-free checks already confirmed on
 the release side. No bug found in either direction, for either identity system. This closes out
 the full root-table-identity-management subsystem for this session.
+
+---
+
+## 2026-12-30 (reviewed xnu_tag_storage_retype_out: dual-domain refcount gate, no bug; clarifies an earlier detour)
+
+Reviewed `xnu_tag_storage_retype_out` (`FUN_fffffff0270fce9c`), the handler for retyping away
+from XNU's "tag storage" frame type (metadata storage shared between XNU and the Secure Kernel
+domain found earlier this session). It requires **both** of two independent reference counts —
+one tracking XNU's own references, one tracking SK's — to be zero before allowing the retype,
+panicking otherwise. Correctly fail-closed: a frame still referenced by either domain cannot be
+repurposed out from under it.
+
+This also clarifies a function reviewed earlier in this session while chasing the (separate,
+now-resolved) `write_exec_refcnt` question: `FUN_fffffff027114cc8`, the function that actually
+increments and decrements these two tag-storage reference counts (with correct overflow and
+underflow panics on each side), is this subsystem's real tag/untag operation — not something
+touching `write_exec_refcnt` as that detour considered and set aside at the time. No bug: the
+counters this gate depends on are themselves correctly bounds-checked everywhere they change.
