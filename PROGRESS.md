@@ -3274,3 +3274,28 @@ pointers each dispatch wrapper supplies. Since that shared engine's correctness 
 validation, concurrency safety, barrier ordering, reference-count release) was already confirmed
 in the `UNMAP_REGION` entry, this operation is covered by that same review — no separate bug
 found, and no additional review needed beyond confirming the sharing itself.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_CONFIGURE_SHAREDREGION: establishes the master shared-cache mapping, completes the whole shared-region family, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_CONFIGURE_SHAREDREGION` (`FUN_fffffff027111f30`) — the
+operation that establishes the master mapping of the shared region's own page table from the
+shared cache's actual physical pages, before any individual process can later nest into it via
+`NEST_REGION` (reviewed earlier today).
+
+Confirmed:
+- The same shared-region-ID matching and sentinel-value rejection, and the same hardcoded
+  per-shared-region-ID address-bounds table, as `NEST_REGION`.
+- Each source physical page must genuinely be of the dedicated shared-cache frame type, and the
+  destination page table's own type must have a specific capability bit set before it's allowed to
+  receive shared-cache content — rejecting the operation otherwise.
+- **Refuses to overwrite an already-populated destination slot** — another clean double-write
+  guard, consistent with everything else reviewed this session, rather than silently clobbering an
+  existing mapping.
+- Correct reference-count release on intermediate page-table pointers consumed during the loop,
+  correct final barrier sequencing, and correct release on every success and failure exit path.
+
+No bug found. This completes a full pass over the entire shared-region family —
+`CONFIGURE_SHAREDREGION` (establish), `NEST_REGION` (attach to a process), `UNNEST_REGION` /
+`UNMAP_REGION` (detach/remove) — with no issues found in any of the four operations.
