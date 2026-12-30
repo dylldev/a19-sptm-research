@@ -2856,3 +2856,23 @@ Only once both levels of the whitelist pass does the function resolve the real k
 perform the write, correctly matched to the requested size. No bug found — this is a solid,
 disciplined "narrow waist" design for exposing specific hardware registers to the kernel without
 trusting it with the whole device.
+
+---
+
+## 2026-12-30 (reviewed sptm_surt_alloc: packed per-process root-table allocation, same double-allocation discipline as before, no bug)
+
+Reviewed `sptm_surt_alloc` (`FUN_fffffff02710e9fc`) — "SURT" appears to be a lighter-weight
+variant of the per-process page-table root mechanism: instead of giving each process its own
+whole dedicated physical page for its small page-table root, SPTM packs up to 15 of these small
+roots into a single shared physical page, presumably to save memory for processes that don't need
+a full-size root table.
+
+Confirmed this reuses the exact same safety discipline already verified for the full-size version
+(`cpu_root_table_retype_in`, reviewed earlier this session), at two separate levels:
+1. **Slot-level**: the specific sub-slot within the shared page must not already be marked
+   allocated — panics if it is, preventing two processes from being handed the same slot.
+2. **ASID-level**: the same global ASID allocation bitmap used everywhere else is checked and
+   set here too, with the same double-allocation panic if the requested ASID bit is already set.
+
+No bug found. This extends confidence in the ASID-management discipline already confirmed this
+session to a second, previously-unreviewed allocation path that uses it.
