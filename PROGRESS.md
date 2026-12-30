@@ -937,3 +937,36 @@ guard described above, held for the whole add operation.
 Recorded as a real "checked and clean" result, not a gap, since ruling out a plausible-looking
 race condition after actually checking the raw instructions is itself useful information for
 anyone continuing this project (no need to re-examine this specific guard).
+
+---
+
+## 2026-12-30 (sart_remove_region_hw examined: solid defensive design, one open question flagged)
+
+Decompiled the real `sart_remove_region_hw` body (Ghidra, same CAS-backed guard pattern already
+verified safe for this codebase). Dense function, but the design looks careful:
+
+- Region lookup is **by address+size match** against the stored region table, not by an explicit
+  region-id/ownership token the original caller would have been handed back from `add_region`.
+  I did not find a caller-identity check inside this specific function that confirms the remover
+  is the same domain that added the region — it's possible that's enforced one layer up (e.g. if
+  only one domain is ever permitted to reach SART's remove endpoint at all, via the dispatch
+  permission check already mapped), but I haven't traced that far, so I'm flagging it as an open
+  question rather than a confirmed gap: *does anything stop domain A from removing a mapping that
+  domain B added, if both are ever allowed to call this endpoint?*
+- Teardown is careful about **shared hardware state**: before resetting shared throttle/aperture
+  config registers, it checks whether any *other* still-active region also depends on the same
+  config bits (walks the whole region list twice — once to see if anyone needs it, once to apply
+  the reset only if nobody does) rather than always clobbering shared registers on every removal.
+- **Power-canary bookkeeping** is real and strict: before decrementing a reference count, it
+  checks a magic value at a fixed memory location equals an exact constant (`-0x54012113`) and
+  panics via a dedicated error path if not — consistent with the `sart_assert_power_canary` /
+  `sart_deassert_power_canary` strings found earlier; this is tamper-detection for the SART
+  hardware's power-gating state, separate from the memory-safety logic.
+- There's a secondary, more complex teardown branch (gated on a per-region attribute) involving
+  `FUN_fffffff0270de794`'s two output values both needing to be in specific ranges; when they
+  aren't, the function falls through to a different, less-examined error path. Not fully traced —
+  a candidate area to look at more closely if anyone continues this specific thread.
+
+**No confirmed bug here** — recording this as a verified-reasonable design with one specific,
+well-scoped open question (cross-domain remove authorization) for whoever picks this up next,
+rather than either overclaiming a finding or leaving the function unexamined.
