@@ -3909,3 +3909,26 @@ GXF-entry trampoline (not yet located) already bounds-checks the opcode before c
 dispatcher — if it does, this is dead, defensive code; if it doesn't, an attacker-controlled
 opcode ≥6 could produce a result derived from leftover register state rather than a defined value.
 Not yet resolved either way; next step is finding and reviewing that entry trampoline.
+
+---
+
+## 2026-12-30 (TXM dispatch: traced the Image4 operation entry wrapper one level up, found no opcode bounds-check there either, plus a return-address integrity trap; the true entry gate is still unlocated)
+
+Traced the real dispatcher's only caller, `FUN_fffffff01703c7e0` — the actual public entry point
+for an Image4 operation. It validates the two length parameters (non-zero, no overflow when
+summed) but **does not validate the operation-index parameter at all** before tail-calling into
+the dispatcher reviewed in the previous entry. It also contains what looks like a deliberate
+return-address integrity check: it tests a specific bit pattern derived from the saved link
+register and deliberately triggers a software breakpoint trap if that pattern looks wrong —
+consistent with a stack/control-flow integrity hardening measure (catching a corrupted or
+unexpected return address before it could be used), not a vulnerability.
+
+**This function itself has no direct-call cross-references anywhere in the binary** — it is only
+reachable through an indirect call (a function pointer, consistent with TXM's real entry point
+being a GXF call-gate table rather than ordinary direct calls). That gate was not located in this
+pass; finding it would need a different approach (locating TXM's gate/vector-table setup code or
+its __TEXT section layout) than the search-by-string technique that worked for everything else
+reviewed today. **Left honestly open**: whether that unlocated entry gate validates the operation
+index before ever reaching the dispatcher reviewed in the previous entry — which is the detail
+that would resolve whether an opcode of 6 or higher is reachable with attacker-controlled input,
+or is dead defensive code. Not asserted either way.
