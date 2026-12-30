@@ -3501,3 +3501,36 @@ This fits its name well: "complete the fixups" plausibly means re-signing one po
 part of finishing a batch of kernelcache/boot-time pointer relocations, each call processing a
 single pointer. This is the fourth confirmed pointer-signing call site in the binary, all sharing
 the identical, disciplined interrupt-protected key-exposure pattern. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_CPU_ID: real content is a PAPT physical-range carve-out engine, not CPU identification; no bug, flags a likely connection to still-unreviewed SPTM_TAG_PAPT_MULTIPAGE)
+
+Reviewed `SPTM_FUNCTIONID_CPU_ID`'s real handler (`FUN_fffffff0270ce914`), verified directly
+against the dispatch table. Despite the name, this function's real content has nothing to do with
+identifying a CPU: it's a physical-address-range carve-out/relocation engine for what looks like
+SPTM's "PAPT" tracking table (the same structure referenced by the `DAT_fffffff027121300`/
+`DAT_fffffff027121308` globals, and by name in a nearby panic string, "Number of supported PAPT
+ranges has been exhausted").
+
+Confirmed:
+- A bootstrap-stage gate (panics on an unexpected stage), and strict validation that the
+  requested address range is fully contained within an expected region, including an explicit
+  overflow check on the range arithmetic.
+- Finds the existing PAPT range entry that covers the requested sub-range, and requires that
+  entry to have a specific capability bit set before proceeding — refusing otherwise.
+- Carves the requested sub-range out of the existing entry, correctly handling all three cases:
+  carving from the start (shrinks the start), carving from the end (shrinks the end), and carving
+  out of the middle (splits the original entry into two, allocating a fresh table slot for the
+  second piece) — each updating the slot's length/address bookkeeping correctly.
+- A hard bound on the PAPT range table's size (max 0x31/49 entries), panicking cleanly
+  ("Number of supported PAPT ranges has been exhausted") rather than overflowing the table.
+- Advances a global watermark pointer forward by the carved-out length once the operation
+  completes.
+
+No bug found — correct bounds and capacity checks throughout. **This function's real behavior
+matches "tag a sub-range of an existing PAPT region" far better than "get CPU ID"**, and is a
+strong candidate for being the real implementation behind the still-unreviewed
+`SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE` — not confirmed, since `TAG_PAPT_MULTIPAGE`'s own
+dispatch entry hasn't been checked yet, but flagged as a specific, checkable hypothesis for the
+next pass rather than a guess left unstated.
