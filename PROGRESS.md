@@ -4573,3 +4573,40 @@ exploitable issue found. This also effectively closes out the full list of hones
 items carried over from earlier sessions, leaving only `BATCH_SIGN_USER_POINTER`'s still-unknown
 true purpose and the 9 unconfirmed `GUEST_VA_TO_IPA` jump-table targets as SPTM's remaining open
 questions.
+
+---
+
+## 2026-12-30 (resolved BATCH_SIGN_USER_POINTER's true purpose: it's an ASID-to-slot registration/setup step, not a pointer-signing operation — closing the project's last fully-open SPTM question)
+
+Took a fresh, careful pass at `BATCH_SIGN_USER_POINTER`'s real handler (`FUN_fffffff02710e9fc`),
+already confirmed to contain zero PAC instructions. Reading it end to end resolves its true
+purpose with solid evidence:
+
+- It takes a small slot index (0-14), a currently-must-be-zero mode flag (structured to allow a
+  future nonzero value without changing its own bounds check — a forward-compatible staging
+  pattern, not a bug), a set of permission/mode flags (validated against a reserved internal bit
+  that the function itself manages, and against a specific disallowed bit combination), and an
+  ASID (Address Space ID).
+- It acquires a **per-slot transient lock** at entry and releases it at exit (distinct from a
+  separate, permanent "already initialized" flag on the same slot that it checks and sets once) —
+  meaning the earlier description of this as a simple "double-allocation guard" undersold it
+  slightly: there are actually two layers of guard here, a reentrancy lock and a one-time-init
+  flag, both correctly paired with their own release/set logic.
+- It validates the caller's ASID is in range and **marks that specific ASID as in-use in a
+  global ASID bitmap, panicking if that ASID was already marked** — the real "double-allocation
+  guard" already noted.
+- It stores the ASID into the slot's own tracking structure and calls a helper that takes just
+  the ASID (most likely registering or flushing state for that ASID elsewhere in SPTM).
+
+**Conclusion, based on this evidence**: `BATCH_SIGN_USER_POINTER` is not a pointer-signing
+operation at all (consistent with having zero PAC instructions) — it is a **one-time setup step
+that binds a specific ASID to a specific tracking slot**, almost certainly the prerequisite
+registration that `SET_SHARED_REGION` (already confirmed as the real batch pointer-signing
+operation) or a related operation relies on to know which ASID is active for a given signing
+context, before any actual signing takes place. No bug found in this function: every validation
+is correctly paired with a matching release/cleanup, and the ASID double-allocation guard is
+sound.
+
+This closes out the project's last fully-open SPTM question from earlier sessions, alongside the
+already-closed `halt_baddata` items. The only SPTM item still not fully run to ground is the 9 of
+10 unconfirmed `GUEST_VA_TO_IPA` jump-table branch targets.
