@@ -3719,3 +3719,19 @@ release, and the state is set to a different value than `HIB_BEGIN`'s idle state
 with this being a distinct step in a multi-stage sequence rather than a return to the same
 starting point. A stack-canary check at the end (standard compiler-inserted stack protection) is
 also present and correctly wired. No bug found.
+
+---
+
+## 2026-12-30 (SPTM_FUNCTIONID_HIB_FINALIZE_NON_WIRED's real content already reviewed and correctly re-attributed earlier today, completing the HIB_BEGIN/VERIFY_HASH/FINALIZE sequence)
+
+No new review needed: `SPTM_FUNCTIONID_HIB_FINALIZE_NON_WIRED`'s real handler
+(`FUN_fffffff0270f09f8`) was already decompiled and reviewed earlier today — it's the two-level
+(page + byte-range) hardware-write whitelist, originally misattributed to a standalone
+"IOFILTER_PROTECTED_WRITE" operation and corrected a few entries back with direct dispatch-table
+evidence. On reflection this fits the "finalize" step of the hibernation sequence well: after
+`HIB_BEGIN` and `HIB_VERIFY_HASH_NON_WIRED` confirm the non-wired memory image's integrity,
+finalizing it plausibly needs to write specific, pre-approved hardware registers (e.g. power
+management or display state) as the system moves into its low-power hibernation state — exactly
+the kind of operation that whitelist was built to guard. No bug found (already covered under the
+correction entry). This completes a full, correctly-attributed review of the three-step
+`HIB_BEGIN` → `HIB_VERIFY_HASH_NON_WIRED` → `HIB_FINALIZE_NON_WIRED` hibernation sequence.
