@@ -2600,3 +2600,24 @@ Reviewed the last two previously-unreviewed `_retype_out` handlers:
 them. Every one enforces the correct fail-closed invariant for its own frame category before
 allowing a type transition, and every apparent decompiler gap hit along the way (four total this
 session) traced back to a tooling limitation, never a real one.
+
+---
+
+## 2026-12-30 (reviewed t8110dart_retype_in: completes the DMA/IOMMU allocation-side pairing with xnu_iommu_retype_out, no bug)
+
+Reviewed `t8110dart_retype_in` (`FUN_fffffff0270eaa30`), the allocation-side counterpart to
+`xnu_iommu_retype_out` reviewed a few entries back — this is what runs when a frame is first
+assigned to a specific DART (non-GPU DMA controller) hardware instance and stream ID.
+
+Confirmed: validates the target stream ID against a bounded per-instance table (rejecting any ID
+marked invalid outright), runs a per-instance SID-validation callback chosen by a hardware feature
+flag, and validates the requested cache-attribute index against both a fixed upper bound and a
+per-SID minimum requirement tied to a hardware capability flag. Also correctly detects when the
+DART is running in a "bypass"/pass-through mode or when the specific stream ID has translation
+disabled, and in that case requires the caller to have supplied a non-null output flag pointer
+before marking the mapping accordingly — preventing a null-pointer write if called incorrectly.
+
+No bug found. This completes the DMA/IOMMU pairing started earlier this session: both the
+allocation side (stream-ID and cache-attribute bounds checking, found here) and the release side
+(reference-count draining and instance-ID validation, found in `xnu_iommu_retype_out`) are now
+confirmed correct for frames handed to non-GPU DMA hardware.
