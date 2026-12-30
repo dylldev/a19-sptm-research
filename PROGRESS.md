@@ -4111,3 +4111,33 @@ convention rather than reimplementing certificate-chain verification logic insid
 architecturally sensible, since CoreTrust is a shared, separately-audited component used
 elsewhere on the platform too). Logs the specific error code on failure and correctly returns the
 real result either way; no bug.
+
+---
+
+## 2026-12-30 (found TXM's manifest-driven policy-selection flags, including a literal "allow ECID mismatch" override — manifest-gated, not directly attacker-controlled, but flagged for a closer look)
+
+While checking personalization/device-identity (ECID) handling — a classic category for
+anti-cloning/anti-restore-to-other-device bugs — found a function (`FUN_fffffff0170692f4`) that
+reads three boolean properties directly from the Image4 manifest being evaluated:
+`use-ddi-secure-boot`, **`allow-ecid-mismatch`**, and `uses-avp-root-ca`. Each, if present and
+set, overrides which of several policy/root-of-trust configuration objects gets selected for
+evaluating that manifest (precedence, since each check can override the previous: AVP root CA
+over ECID-mismatch-allowed over DDI-secure-boot over the default configuration).
+
+**This is not, on its own, a confirmed bug.** These flags live inside the manifest itself, which
+is the Apple-signed, cryptographically-authenticated part of an Image4 payload (verified through
+the already-reviewed coreTrust chain-verification call) — not attacker-controlled data a
+malicious or unsigned image could set on its own. A legitimate purpose for an "allow ECID
+mismatch" flag is well-documented in Apple's own Image4 ecosystem: certain manufacturing,
+diagnostic, and generic (non-personalized) payload types are deliberately exempt from the
+device-identity binding check that normal personalized firmware requires. Whether that is exactly
+what's happening here, and specifically which payload *types* the manifest format allows to set
+this flag (a question that depends on the manifest's producer, Apple's signing servers, not on
+this code), was not determined in this pass.
+
+**Logged honestly as needing a closer look, not as a vulnerability**: the bounds-check logic
+right after the three flag reads (selecting one of a small set of config pointers via a
+caller-supplied index, with an explicit out-of-range panic) was not fully traced to its callers
+in this pass, so it isn't yet confirmed whether every caller passes a value guaranteed safe by
+construction or whether this index could ever come from less-trusted input. Worth revisiting with
+the same call-site tracing used for the dispatch and nonce functions reviewed earlier today.
