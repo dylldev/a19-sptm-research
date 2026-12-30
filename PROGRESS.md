@@ -2927,3 +2927,25 @@ decompiler "bad instruction" artifacts flagged right at the tail of that SAPT up
 resolved via raw instructions now, to be logged as a follow-up once confirmed, continuing this
 session's established practice of verifying every such artifact directly rather than trusting the
 pseudocode.
+
+---
+
+## 2026-12-30 (reviewed sptm_leaf_table_condemn_op: concurrency-safe condemn/uncondemn of a whole leaf page table, correct rollback on conflict, no bug)
+
+Reviewed `sptm_leaf_table_condemn_op` (`FUN_fffffff02710e4c0`), the shared handler behind both
+`SPTM_FUNCTIONID_CONDEMN_LEAF_TABLE` and `SPTM_FUNCTIONID_UNCONDEMN_LEAF_TABLE`. This operation
+marks every page-table entry inside one leaf table page as temporarily invalid ("condemned" —
+likely used while a page table is being torn down or rebuilt) or restores them all back
+("uncondemned"), rather than acting one entry at a time.
+
+Confirmed a correct optimistic-concurrency pattern: before changing each entry, it checks the
+entry still holds the exact value it expected. If something else modified an entry in the middle
+of this operation (a legitimate, expected race — not a security violation), it does not panic;
+instead it cleanly rolls back every entry it had already changed in this same pass and returns a
+distinct failure code, leaving the table in a consistent state either way. Reference-counting and
+read-write-guard release bookkeeping (via `LORelease`) was checked across every return path,
+including the rollback path, and is consistent throughout.
+
+No bug found. This is a well-designed concurrency-safe bulk operation, correctly distinguishing
+"ordinary race, handle gracefully" from "security invariant violated, panic" — the same careful
+judgment calls seen in other parts of SPTM reviewed this session.
