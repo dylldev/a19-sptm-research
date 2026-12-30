@@ -2764,3 +2764,37 @@ hardcoded per-version maximum slot count before committing. Uses the same single
 `UNMAP_REGION`, `SET_STATE`). No bug found in any of the three, and the one genuinely significant
 question this area raised — the missing per-page ownership check — was resolved two entries back
 as safe-in-practice for modern hardware due to the hardcoded, extremely tight bound values.
+
+---
+
+## 2026-12-30 (major finding: SPTM_FUNCTIONID_SIGN_USER_POINTER's decompiled pseudocode was badly misleading — the real code does genuine Pointer Authentication signing with a careful temporary-privileged-key window)
+
+Reviewed the handler registered under `SPTM_FUNCTIONID_SIGN_USER_POINTER`
+(`FUN_fffffff027114bb4`) — part of Apple's Pointer Authentication (PAC) system, the hardware
+mechanism that cryptographically signs pointers so a corrupted or forged one can be detected
+before it's used. This matters directly to this project: a flaw here could let something produce
+a pointer that looks validly signed but isn't.
+
+**The decompiled pseudocode was seriously misleading** — Ghidra rendered this function as simply
+returning its input pointer completely unchanged, with an explicit warning that it had removed
+an "unreachable" block from its own analysis. A function literally named "sign a pointer" that
+never touches the pointer is an obvious red flag, so rather than accept that output, I read the
+real ARM64 instructions directly, one at a time, through the removed region.
+
+**What the real code actually does**: it reads a privileged CPU control register
+(`S3_4_c15_c0_4`), sets one specific bit in it, executes a single real hardware pointer-signing
+instruction (`pacda` for a data pointer or `pacia` for a code pointer, chosen by which operation
+was requested) using a caller-supplied discriminator value as the signing context, then
+immediately clears that same control bit again — all with interrupts disabled for the whole
+window. In plain terms: it briefly switches into a special, more sensitive signing-key mode for
+exactly one hardware instruction, performs the real sign operation, then switches straight back
+out, never leaving that elevated mode active any longer than the single instruction that needs
+it, and never letting an interrupt land in the middle of the switch.
+
+**This is good, disciplined design** — minimizing the time window where the more sensitive key
+context is active is exactly the right instinct for this kind of primitive. No bug found in what
+was traced. This is also an important methodological finding in its own right for the rest of
+this project: Ghidra's decompiler can and did silently drop real, security-relevant code for this
+function, meaning any other place where pseudocode looks suspiciously too simple for what its
+name claims deserves the same direct instruction-level check, not just a glance at the
+decompiled C.
