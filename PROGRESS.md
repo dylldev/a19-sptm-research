@@ -4483,3 +4483,34 @@ first dispatcher entry was found today, though it is TXM's one-time *boot* vecto
 per-call GXF gate used for repeated Image4 requests — the next step is checking the boot
 sequence's final call (`FUN_fffffff017033e50`) for where that per-call gate likely gets
 registered.
+
+---
+
+## 2026-12-30 (resolved the entry-gate mystery: TXM registers its callable entry points with SPTM via a supervisor call during boot, passing small trusted trampoline stubs rather than ordinary function pointers — this is why no direct-call xref to the dispatcher wrapper could ever be found)
+
+Followed the boot sequence (from the entry point found in the previous entry) to its final
+initialization call (`FUN_fffffff017033e50`), which calls a small registration function twice:
+`FUN_fffffff0170662cc(0, &<table A>, 2)` and `FUN_fffffff0170662cc(1, &<table B>, 1)`. Decompiling
+that registration function shows it does almost nothing itself — after one guard check, it
+executes **`CallSupervisor(0)`**, an ARM64 hypervisor-trap instruction. This is the real
+explanation for the architecture question left open since the first entries of today's TXM work:
+**TXM does not dispatch its own external calls through an ordinary, locally-callable function
+pointer at all — it registers its entry points with SPTM (the layer one privilege level up) via
+a one-time boot-time supervisor call, handing SPTM a small number of raw machine-code bytes per
+endpoint (decoded directly: a stack-pointer setup instruction followed by further setup code) to
+install as the real call gate.** This is a textbook trusted call-gate pattern and fully explains
+why neither the Image4 dispatch entry wrapper nor the boot-nonce enforcement function (both
+reviewed earlier today) ever showed a direct-call cross-reference anywhere in the binary: they are
+reached only through this externally-installed trampoline, which SPTM — not TXM's own code —
+actually executes on each incoming call, before TXM's logic even starts running.
+
+This resolves, with genuine architectural understanding rather than a guess, the long-open
+question of how TXM's dispatcher is reached from outside and why its opcode-bounds-checking logic
+could not be traced any further up the call chain from within TXM's own code: the real,
+authoritative gatekeeping for which entry points exist and how they're invoked lives in SPTM's
+own endpoint-registration bookkeeping (already reviewed in full earlier in this project), not in
+TXM. The two registered endpoints (index 0 with a 2-stub table, index 1 with a 1-stub table) most
+likely correspond respectively to TXM's various internal services (Image4 dispatch being one,
+reached through one of index 0's two stubs) and a second, smaller interface. No bug identified in
+this registration call itself; this is a structural/architectural resolution, not a new finding
+of broken code.
