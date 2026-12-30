@@ -896,3 +896,44 @@ Ghidra, and it both confirms and sharpens the earlier permission-check descripti
   registers. That's the one remaining link needed to fully close the "can domain identity ever be
   forged" question raised in the previous entry — tracing `FUN_fffffff027102ee4` (the function
   this handler is registered through) is the concrete next step.
+
+---
+
+## 2026-12-30 (SART examined: same CAS-guard pattern confirmed safe; one methodological catch worth recording)
+
+Found SART's real function-name strings directly (`sart_add_region`, `sart_remove_region_hw`,
+`sart_remove_region_cache`, `sart_set_registers`, `sart_bootstrap`, `sart_bootstrap_parse_edt`,
+`sart_assert_power_canary`/`sart_deassert_power_canary`, `sart_sanity_check_throttles`, and
+others) and decompiled the real `sart_add_region` body with Ghidra.
+
+**A near-miss worth recording as a lesson, not just a result**: Ghidra's pseudocode for this
+function's locking looked, at first read, like a plain non-atomic "read a guard byte, check it's
+zero, then write it" — which would have been a real race condition (two cores both seeing the
+guard clear before either sets it). Before writing that up as a finding, pulled the *raw
+instructions* for the same address range and confirmed it is actually a `casab`
+(compare-and-swap) at acquire and a `caslb` at release — the exact same atomic guard pattern used
+in the NVMe mapping function and the frame-permission bitmap. Ghidra's C-level decompilation
+simply doesn't render the atomicity of these ARM64 CAS instructions as anything visually distinct
+from an ordinary load/store, so a pseudocode-only read can manufacture a false race-condition
+finding here. **Lesson for the rest of this project**: any time a guard/lock in this codebase
+looks suspiciously non-atomic in decompiled C, check the raw instructions for `cas`/`casa`/`casl`
+before reporting it as a bug — the pattern turns out to be used consistently and correctly across
+every SPTM subsystem checked so far (NVMe, the frame-permission bitmap, and now SART).
+
+**Real content of `sart_add_region`** (the function that programs the SART hardware to let a DMA
+engine touch a physical range): takes a (start, size, param_3, param_4) tuple describing the
+range and up to two "owner" parameters; validates `param_3 <= 1` and `param_4 <= 1` (two binary
+flags, not yet named further); walks in 16KB-page chunks calling a per-page retype helper
+(`FUN_fffffff027101a34`, the same helper the NVMe function used for page validation); finds a
+free slot in a fixed-size per-instance region table, encodes a packed permission word by shifting
+small constants (`1`, `1`, and either `2` or `3` depending on `param_3`) into five distinct bit
+positions read from a small per-instance config structure (field offsets `+0xd`..`+0x11`) rather
+than hardcoded constants — i.e. which bit means what is itself data-driven per SART instance, not
+fixed in code; increments a region count with an explicit overflow check
+(`"%s: n_region overflow"`) against a per-instance maximum. All of this happens under the CAS
+guard described above, held for the whole add operation.
+
+**Status**: no new bug found here — the design looks sound and consistent with the rest of SPTM.
+Recorded as a real "checked and clean" result, not a gap, since ruling out a plausible-looking
+race condition after actually checking the raw instructions is itself useful information for
+anyone continuing this project (no need to re-examine this specific guard).
