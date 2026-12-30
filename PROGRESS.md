@@ -3069,3 +3069,27 @@ walk for now in favor of covering the remaining ~25+ still-completely-unreviewed
 operations, rather than spending a very long sequence of single-instruction tool calls chasing
 what the established pattern says is very likely another false alarm. This is logged explicitly as
 an open, unresolved item — not closed, not assumed safe — to revisit if time allows.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNNEST_REGION: a lightweight flag update, not a full teardown — asymmetry with NEST_REGION noted honestly, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_UNNEST_REGION` (`FUN_fffffff027112ff4`). Unlike
+`NEST_REGION` (reviewed in the previous entry, which does real page-table unmapping, TLB
+invalidation, and address-range bounds checking), this handler is much simpler: it validates that
+only a small set of allowed bits are set in its two flag parameters, then performs a targeted
+"clear these specific bits, then set them according to the other parameter" update on the shared
+region's own tracking flags — no page-table unmapping and no TLB invalidation happen in this
+function at all.
+
+**Noting this asymmetry honestly rather than assuming either explanation**: the most likely reading
+is that "unnesting" a region's actual page-table removal happens through the generic
+`UNMAP_REGION`/`UNMAP_DISJOINT` operations (not yet reviewed), and this handler's real job is only
+to update the shared region's own bookkeeping/permission flags afterward — a two-step teardown
+rather than one combined operation. This is architecturally reasonable and not inherently
+concerning, but it's a real asymmetry with `NEST_REGION` worth keeping in mind, and worth revisiting
+once `UNMAP_REGION`/`UNMAP_DISJOINT` are reviewed to confirm the full teardown picture.
+
+Within what this function itself does: strict bitmask validation, a correctly-scoped bit update,
+and correct reference-count release under the read-write-guard discipline on every path. No bug
+found in what's reviewed here.
