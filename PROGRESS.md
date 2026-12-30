@@ -464,3 +464,37 @@ locked to read-only in hardware (look for the function that sets up SPTM's own p
 protections over its own image — likely something in `sptm_bootstrap_late` or
 `sptm_bootstrap_finalize`, both already found as named functions in earlier string dumps), and
 check whether that lock-down genuinely happens before anything else could reach this table.
+
+---
+
+## 2026-12-30 (session wrap-up — true limit of string-only analysis reached)
+
+Two more checks before stopping this round:
+
+1. **Domain ID → name mapping**: searched for a literal lookup table like `DOMAIN_XNU`,
+   `DOMAIN_TXM` etc. Only found the generic strings `domain_id` and `INVALID_DOMAIN_ID` — no
+   enum-name table in plain strings. The numeric domain IDs seen earlier (20, 22) are not named
+   anywhere as readable text; that mapping lives in binary data structures, which needs real
+   data-structure analysis (Ghidra), not string search.
+2. **Kernel-side (XNU) call sites into SPTM**: searched the kernelcache for `sptm`, `ml_sptm`,
+   `sptm_call` (any case) — **zero matches anywhere in the whole kernelcache.** Confirms an
+   asymmetry: SPTM and TXM keep their own internal debug/assert strings (which is how all of
+   today's findings were possible), but XNU's own code that calls INTO SPTM has none — it's
+   fully stripped on that side. No further progress is possible on the "what does XNU look like
+   when it asks SPTM to retype a page" question using string search.
+
+**Where this leaves things:** every string-search avenue available in this session (SPTM, TXM,
+and the kernelcache) has now been worked through to the point of diminishing returns. The
+specific, concrete leads already on record are:
+1. `sptm_retype`'s FTE-exclusivity assert (type-confusion-via-race risk)
+2. The full dispatch mechanism — permission bitmask → trampoline → function pointer
+   (control-flow-hijack risk if the permission check or the `__LATE_CONST` table itself can be
+   reached after boot)
+3. TXM's `alloc_type`/`dealloc_type` and nonce-handling functions (not yet examined in detail)
+
+All three need a real decompiler with working cross-reference and data-structure analysis to go
+further — Hopper's function-boundary fragmentation and lack of computed-address xref tracking
+(both logged earlier) are now a confirmed hard wall for this project, not a one-off snag. Ghidra
+is installed on this Mac already; the only remaining step is setting `GHIDRA_INSTALL_DIR` on the
+analysis tool's own connector config and restarting it — a one-time setup action outside what
+this session's tools can reach.
