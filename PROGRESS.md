@@ -54,3 +54,20 @@ legitimate resale — Apple doesn't sell enterprise certs through third parties,
 repeated "need a new one" pattern matches Apple's fraud revocation cycle, not a vendor
 feature. Not used in this research; not needed yet anyway (nothing to sign until there's a
 PoC to run on-device).
+
+---
+
+## 2026-12-30 (update)
+
+**Correction to the CDN dead-end note above:** my own `curl` request to the Apple CDN URL for
+`24B119` returned `AccessDenied`, and so did a browser-pane fetch of the same URL. But the
+user clicked the same ipsw.me-linked URL in their own real browser and it IS downloading
+(12 GB file, in progress as of this entry). So "unsigned build removed from Apple's CDN
+entirely" was **wrong** — it's still being served, at least intermittently/per-session. Don't
+trust a single `AccessDenied` response as proof the file is gone; retry from a normal browser
+session before concluding a build is unobtainable.
+
+**Status:** waiting on the 12 GB download to finish in the user's own Downloads folder. Next
+step once done: extract kernelcache from the real `24B119` IPSW and start SPTM/TXM analysis
+on the actual unpatched build (better than the 27.3.1 fallback plan above, which can be
+dropped).
