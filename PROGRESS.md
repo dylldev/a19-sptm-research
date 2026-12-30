@@ -3207,3 +3207,29 @@ piece of memory accessible at a given virtual address), and it shows real defens
 
 No bug found. Combined with the `UNMAP_REGION` review from earlier today, both halves of the core
 mapping primitive — create and remove — have now been reviewed with no issues found in either.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_MAP_TABLE: installs a sub-page-table pointer with consistency checks on any entries it replaces, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_MAP_TABLE` (`FUN_fffffff02710dd7c`) — the operation
+that installs a pointer to a child page table into a parent table (as opposed to `MAP_PAGE`,
+reviewed in the previous entry, which installs a single leaf mapping).
+
+Confirmed the same defense-in-depth pattern as `MAP_PAGE`, plus one additional protection specific
+to this operation:
+- **Explicitly refuses to operate on the chip's designated default/idle root table** — this
+  reserved table cannot have its structure modified through this path.
+- The same parent/child frame-type compatibility check (the shared type-pair bitmask table) as
+  `MAP_PAGE`, panicking on an incompatible pairing.
+- When installing a table pointer over a region that previously held a set of individual small
+  leaf mappings (consolidating them under the new sub-table), it first **verifies every one of
+  those existing entries still holds exactly the expected, previously-computed value before
+  clearing any of them** — refusing to silently discard a mapping that doesn't match what was
+  expected, rather than overwriting blindly.
+- Correct TLB-invalidation barrier ordering (data-sync barrier, invalidate, data-sync barrier,
+  instruction-sync barrier) before the new table pointer is actually installed.
+- Reference-count release checked and correct across every success and failure path.
+
+No bug found. Together with `MAP_PAGE`, this completes review of both page-table-installation
+primitives with no issues found in either.
