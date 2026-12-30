@@ -4173,3 +4173,25 @@ secondary structure pointers of varying counts per row, not a uniform fixed-widt
 complete row-by-row accounting was not completed in this pass. No bug identified; logged as a
 structural map for future reference, with the full parse left as a clearly separate, optional
 follow-up rather than guessed at.
+
+---
+
+## 2026-12-30 (extended the manifest-tag table map: confirmed two more real Image4 tags, "CEPO" and "CHIP", and located a ~21-entry function-pointer array sitting between two tag-metadata regions — very likely the per-nonce-type handler table)
+
+Continued reading the manifest-property table found in the previous entry. Confirmed two more
+well-known Apple Image4 tags by direct decode, the same way `BNCH` and `BORD` were confirmed:
+**`CEPO`** (certificate epoch, the anti-rollback version tag) and **`CHIP`** (chip ID), each
+paired with their own entitlement-string pointer and small parameter fields, following the exact
+same per-row shape as the earlier-found rows.
+
+Between two such tag-metadata regions sits a clean, contiguous run of about 21 function pointers,
+all targeting addresses in a tight, contiguous code range — a strong structural match for "one
+handler per nonce type," given the nonce-type bound of 16 (17 valid values) confirmed earlier
+plus a handful of likely generic/shared entries. This array is the most promising remaining lead
+for finishing the manifest-evaluation architecture map (and for resolving, once and for all,
+where the "allow missing nonce" and "allow ECID mismatch" flags are actually consumed), but a
+full one-by-one decompile of all 21 handlers was not done in this pass — logged as the clear next
+step for this specific thread rather than left unstated.
+
+No bug identified in this entry; purely a structural-mapping continuation, same technique that
+worked for SPTM's dispatch table earlier today.
