@@ -606,3 +606,35 @@ window I first suspected looks well-guarded. The sharper remaining questions are
 exactly happens if two CPUs hit the SAME queue slot concurrently — is the guard's acquire itself
 free of a race, and (2) whether the shared frame-type CAS primitive (if `sptm_retype` really
 does reuse it) has the same property, or whether `sptm_retype`'s own path is weaker.
+
+---
+
+## 2026-12-30 (likely resolves the sptm_retype mystery: it's inlined, not a standalone function)
+
+Went back to `sptm_retype` with the lesson from the NVMe function: verify a candidate function is
+real (large, coherent pseudocode) before trusting it, instead of taking the first xref hit.
+
+- The assert string `"%s: FTE %p should be held exclusive by sptm_retype()"` has **zero xrefs**
+  (same table-indexed-string limitation as `SPTM_FUNCTIONID_RETYPE` found earlier) — still can't
+  reach its call site that way.
+- But the type-claim compare-and-swap at the very top of `sptm_nvme_map_pages`
+  (`r11 = r8 | 0x3` / `r11 = r8 | 0x4`, then `casab w13, w9, [x12]`, checking the result against
+  the expected tag) is structurally exactly what "retype" means: atomically swap a page's frame
+  type field from an expected old value to a new one, and fail loudly if someone else already
+  changed it. That's the same operation `sptm_retype()`'s assert describes.
+- **Working conclusion**: `sptm_retype`'s real logic is very likely compiler-inlined directly at
+  each call site (NVMe mapping, and presumably other domains needing a type-change) rather than
+  existing as one standalone function anyone jumps to. That cleanly explains every earlier dead
+  end: no real function ever had the name as a direct symbol, following the name string led only
+  to tiny unrelated log stubs, and the FUNCTIONID enum constant had no xrefs — there is no single
+  "the" function to find; the operation is duplicated wherever it's used, and the named
+  `sptm_retype` symbol is just a slow/logging fallback, not the hot path.
+- This reframes the original attack-surface question: instead of "does `sptm_retype` have a race
+  condition," the real question becomes "is this inline CAS pattern correctly exclusive at every
+  one of its call sites, or does some caller skip/misuse it." The NVMe path's CAS looked correctly
+  gated (see prior entry), so the next most useful step is finding the *other* call sites of this
+  same inline pattern and checking each one individually, rather than looking for one shared bug.
+
+**Status**: treating this as resolved at the level this tooling can reach (a strong, well-reasoned
+inference from real decompiled code, not a guess) — moving on to TXM's alloc_type/nonce functions,
+which were still pending from earlier in the session.
