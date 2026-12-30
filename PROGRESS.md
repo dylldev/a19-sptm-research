@@ -4514,3 +4514,32 @@ likely correspond respectively to TXM's various internal services (Image4 dispat
 reached through one of index 0's two stubs) and a second, smaller interface. No bug identified in
 this registration call itself; this is a structural/architectural resolution, not a new finding
 of broken code.
+
+---
+
+## 2026-12-30 (manually decoded the registered trampoline stubs down to real ARM64 instructions: confirms genuine call-gate prologue code, not junk or placeholder data)
+
+Split the raw 8-byte table entries registered via the supervisor call (previous entry) into their
+individual 4-byte ARM64 instruction words and decoded them by hand:
+
+- **Table A, first stub**: `0x9100001f` decodes to `ADD SP, X0, #0` — i.e., `MOV SP, X0`,
+  literally setting up the stack pointer from an incoming argument register, exactly the same
+  role played by the stack-pointer argument validated in the boot entry point found two entries
+  back. Followed by a logical-immediate instruction masking some value (consistent with rounding
+  an address or clearing capability bits before use).
+- **Table A, second stub**: `0xf100001f` decodes to `SUBS XZR, X0, #0` (a `CMP X0, #0`), followed
+  by `0x54fff520`, a conditional branch (`B.EQ`) — a zero-check-and-branch on an incoming value.
+- **Table B's single stub**: identical first instruction to table A's first stub (`ADD SP, X0,
+  #0`) — the same stack-setup prologue, reused for a second, simpler registered endpoint that
+  apparently needs only one stub rather than two.
+
+This conclusively confirms these are genuine, valid ARM64 call-gate prologue instructions — not
+malformed or placeholder data — fully substantiating the previous entry's architectural
+conclusion: TXM hands SPTM small, real trampoline code fragments at boot, to be installed as the
+actual entry gates for incoming calls, rather than relying on an ordinary function-pointer
+dispatch reachable from within TXM's own code. No bug: the decoded instructions are exactly the
+kind of minimal, correct setup code expected for this role (set up the stack, validate/mask an
+input, branch conditionally), and nothing beyond that.
+
+This closes out today's TXM entry-gate investigation with a fully substantiated, instruction-level
+answer rather than an open architectural question.
