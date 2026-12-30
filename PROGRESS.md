@@ -2651,3 +2651,46 @@ UAT/GPU coverage. Confirmed it requires the target type be exactly XNU_IOMMU (ma
 already established for UAT/GPU frames throughout this session) and restricts the incoming
 sub-type/permission value to a small, explicitly enumerated set of four valid values — anything
 else is rejected. Simple and correctly bounds-checked. No bug.
+
+---
+
+## 2026-12-30 (significant finding: SART's map-region validation checks bounds and alignment only, with no visible per-page ownership-type check — unlike every other DMA path reviewed this session)
+
+Went back to SART (the hardware access-restriction mechanism used by the ANS/storage
+coprocessor, among others) to resolve a question an earlier session flagged but never fully
+settled: whether SART's own region-granting path independently checks that the memory it's about
+to expose to a DMA-capable coprocessor is actually safe to expose, the same way every other
+DMA-granting path in SPTM does.
+
+Found and decompiled the real `SPTM_SART_MAP_REGION` dispatch handler (`FUN_fffffff0270ddd74`)
+and its core validation helper (`FUN_fffffff0270de514`). The validation helper checks:
+- the requested base address is page-aligned and the whole range falls within the device's total
+  DRAM bounds,
+- the requested size doesn't exceed a configured per-SART-instance maximum,
+- the requested base address doesn't exceed a second, separate per-instance configured limit,
+- there's no integer overflow computing the range's end address.
+
+**What's conspicuously absent, compared to every other memory-granting path reviewed this
+session**: there is no lookup against SPTM's per-physical-page frame-ownership-type table
+anywhere in this validation path or in the rest of the map-region handler. Every other mechanism
+that hands a hardware DMA engine access to memory — the GPU's UAT subsystem (14 endpoints,
+reviewed early this session), the generic non-GPU DART/IOMMU path (`xnu_iommu_retype_out` /
+`t8110dart_retype_in`) — explicitly checks the target frame's recorded ownership type before
+granting access. SART's path here checks only coarse address-range and alignment bounds.
+
+**Two honest possibilities, not yet distinguished**:
+1. This is safe by design: SART may be architecturally restricted to a single, fixed,
+   pre-reserved DMA region configured once at boot (the two per-instance bound values found
+   above) that is guaranteed, by construction, to never overlap SPTM/TXM/kernel-protected
+   memory — in which case the coarse range check is sufficient and the fine-grained per-page
+   check genuinely isn't needed here.
+2. This is a real gap: if those boot-time bounds are ever wider than the OS's own carved-out DMA
+   buffer region, SART's interface could be used to grant the storage coprocessor direct DMA
+   access to memory it should never be allowed to touch, bypassing the ownership-type system
+   that every other hardware DMA path in this binary enforces.
+
+**Not yet resolved — the concrete next step**: find where those two per-instance bound values
+are actually set (almost certainly during `sart_bootstrap_parse_edt`, reading them from the
+device tree) and determine whether the resulting range is independently guaranteed, by some other
+mechanism, to exclude protected memory. This is the single most promising lead of the whole
+project so far and deserves focused follow-up, not a snap conclusion either way.
