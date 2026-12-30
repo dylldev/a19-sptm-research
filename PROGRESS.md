@@ -2469,3 +2469,31 @@ execution contexts).
 No bug found. This is a new, previously-unreviewed piece of SPTM's hypervisor/shared-cache
 support, and it holds the same discipline seen everywhere else this session: fail-closed checks
 on every double-free-shaped risk, not just the common memory-ownership ones.
+
+---
+
+## 2026-12-30 (reviewed cpu_root_table_retype_in: completes the picture — ASID and VMID are both correctly double-allocation-guarded on the claim side too)
+
+Reviewed the matching allocation-side function, `cpu_root_table_retype_in`
+(`FUN_fffffff0270fdf48`), which handles a frame becoming one of the same three root-table
+categories reviewed in the last entry. This fills in the other half of the picture and adds a
+third identity space this project hadn't looked at yet:
+
+1. **Shared-region tables**: pops a free slot from the same lock-free free-list the release side
+   pushes onto, and correctly marks it in-use before handing out its ID. Consistent round-trip.
+2. **ASID-tagged tables (type 0x12)** — ASID (Address Space ID) is the ordinary, everyday
+   mechanism that keeps every normal app's memory separate from every other app's in the CPU's
+   own hardware caches. Validates the requested ASID is in range and avoids a couple of specific
+   reserved bit patterns, then **sets that ASID's bit in a global allocation bitmap — and panics
+   if the bit was already set.** This is the double-allocation guard for ordinary process memory
+   isolation at the hardware level: without it, two different apps' address spaces could end up
+   sharing an ASID, which would let the CPU's own caches mix up which app's memory is which.
+   Confirmed present and fail-closed.
+3. **VMID-tagged tables (type 0x21)**: mirrors the VMID release check found in the previous
+   entry exactly — sets the bit in the VMID bitmap and panics if it was already set.
+
+**Conclusion**: both hardware-level identity systems this project has now looked at — ASID
+(ordinary process isolation) and VMID (hypervisor/guest isolation) — have correctly fail-closed
+double-allocation checks on the claim side, matching the double-free checks already confirmed on
+the release side. No bug found in either direction, for either identity system. This closes out
+the full root-table-identity-management subsystem for this session.
