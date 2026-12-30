@@ -1731,3 +1731,32 @@ cross-referencing against every caller's bitmask construction, or fuzzing this e
 with crafted CBOR inputs — neither done here. What's confirmed is the macro-level property that
 matters most (fail-closed default), not a line-by-line proof that no individual type-tag case is
 subtly wrong.
+
+---
+
+## 2026-12-30 (one specific, narrow open question flagged in the CBOR key-ordering check — not confirmed either way)
+
+While re-verifying the map-key-ordering check in `FUN_fffffff017075e58` (the one that rejects
+duplicate/misordered entitlement keys), noticed a specific ambiguity worth flagging precisely
+rather than guessing past: when two consecutive keys compare equal over their shared prefix but
+have *different lengths* (e.g. one key is a proper prefix of the next), the code's comparison
+result for that case is `0` (prefixes match) with lengths unequal, and tracing the branch for
+that exact outcome in the pseudocode, it appears to let the loop continue without flagging a
+violation — rather than specifically checking that canonical CBOR's real ordering rule (shorter
+keys of the same prefix must sort *before* longer ones) actually holds in that case.
+
+**Why this isn't logged as a confirmed bug**: pseudocode from a decompiler is not a reliable
+enough source to assert a subtle ordering-logic conclusion like this with confidence — the exact
+semantics depend on precisely which value is being compared in which order, and misreading one
+sign or operand here would flip the conclusion entirely. This is exactly the kind of claim that
+needs either very careful raw-instruction verification (the same discipline already applied
+successfully elsewhere in this project to catch a near-miss false positive on an atomic-CAS
+check) or a crafted test input, neither of which has been done yet for this specific case.
+
+**Flagged precisely for a future session**: verify, with raw instructions or a constructed test
+CBOR blob, whether two entitlement keys where one is a proper prefix of the other (e.g. byte
+strings `"abc"` and `"abcd"`, in that order) are correctly rejected as out-of-canonical-order by
+`FUN_fffffff017075e58`, or whether they are incorrectly accepted. If accepted, this would be a
+genuine canonical-CBOR-ambiguity weakness (not necessarily by itself exploitable without a
+further place that relies on strict canonical form, but worth knowing precisely rather than
+guessing).
