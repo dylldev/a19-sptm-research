@@ -2537,3 +2537,17 @@ it's running for if called in a nested context.
 No bug found. This extends this session's IOMMU/DMA coverage beyond the GPU-only UAT subsystem to
 the general case, with the same disciplined bounds-checking and reference-count gating found
 everywhere else reviewed so far.
+
+---
+
+## 2026-12-30 (reviewed xnu_subpage_user_root_tables_retype_out: an unconditional trap, by design, no bug)
+
+Reviewed `xnu_subpage_user_root_tables_retype_out` (`FUN_fffffff0270fce44`). Unlike every other
+handler reviewed this session, this one has no conditions at all — it panics immediately,
+unconditionally, every time it's called. "Subpage user root tables" relate to ARM's sub-page
+translation support (handling a smaller page-table granule for user processes on hardware/software
+configurations that need it). The unconditional panic means this frame type is intentionally never
+allowed to leave this state through SPTM's generic retype machinery — it must have its own
+dedicated, type-specific teardown path elsewhere that this trap exists to catch any accidental
+bypass of. This is a deliberate defensive design (forcing exactly one correct cleanup route rather
+than letting a generic path accidentally skip type-specific bookkeeping), not a gap. No bug.
