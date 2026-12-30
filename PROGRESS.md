@@ -4074,3 +4074,27 @@ where that caller-supplied "allow missing nonce" flag itself comes from or what 
 caller is allowed to set it — that would be the next thing to check if this area gets revisited,
 since the real security question is which Image4 payload *types* are permitted to pass that flag,
 not this function's own comparison logic (which is correct).
+
+---
+
+## 2026-12-30 (the boot-nonce enforcement function is itself another orphan reached only by indirect call — same pattern as the Image4 entry wrapper; the flag's origin stays unresolved for now)
+
+Tried to trace where the "allow missing nonce" flag bit comes from by finding what calls the
+boot-nonce enforcement function reviewed in the previous entry. Like the earlier Image4 entry
+wrapper, **this function has no direct-call cross-references in the binary at all** — it's only
+reachable through an indirect call, almost certainly from a per-tag dispatch table used during
+manifest evaluation (TXM likely has one evaluation-tag handler per 4-character Image4 tag —
+"BNCH" for boot nonce and similarly-named tags for cryptex/restore-info/PDI/DDI nonces, matching
+the different "enforcing ... nonce" log strings seen earlier). Locating that table, rather than
+one more function at a time, is the efficient way to find all of these tag handlers together and
+would also resolve where the permission flag is actually set. Logged honestly as not yet done,
+consistent with the still-open architecture question from the earlier dispatch-wrapper entry
+(both are instances of the same gap: TXM's indirect-call/dispatch tables are not yet mapped the
+way SPTM's were).
+
+**Status check-in**: today's TXM work has found and reviewed its real Image4 operation dispatcher
+(6 defined operations, one dead, one orphaned-but-implemented), its nonce subsystem's two core
+primitives, and its boot-nonce manifest-enforcement logic — no exploitable bug found in any of
+them, with two honestly-flagged open architecture questions (the real external entry gate, and
+the per-tag manifest-evaluation dispatch table) both requiring the same kind of table-mapping
+technique that worked well for SPTM earlier today. Continuing.
