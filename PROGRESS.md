@@ -1201,3 +1201,44 @@ promising area (the single most complex, most state-carrying subsystem in SPTM) 
 next deep-dive target: specifically whether the state-field check/transition on every handler in
 this family is airtight against being called from two different paths concurrently, or against a
 `_BEGIN` being abandoned and a stale `_CONTINUE` being replayed later.
+
+---
+
+## 2026-12-30 (completed map_begin review: confirms UAT and DMA/IOMMU share the same central permission table; no bug found)
+
+Finished reading all of `FUN_fffffff0270c9f9c` (UAT's `MAP_BEGIN` handler) with Ghidra. Major
+findings from the rest of the function, beyond what the previous entry covered:
+
+- **Direct confirmation that the GPU's UAT page mapping and the generic DMA/IOMMU permission
+  path (mapped earlier in this project) are the same mechanism under the hood.** For each page
+  being mapped, this function computes a permission value by indexing the exact same
+  domain-keyed function-pointer table found earlier (`PTR_FUN_fffffff02701eee8`, 5-pointer-wide
+  stride per domain) that backs the "Path A vs Path B" DMA/IOMMU permission-decision function
+  decompiled a few entries ago. This means the GPU isn't a separate, bespoke security path — it's
+  just another domain plugged into SPTM's one central per-domain permission-decision table, and
+  whatever that table's correctness properties are, they cover the GPU too.
+- It also reuses the same "reserved address" check (the `+0x68` field read off
+  `DAT_fffffff0270ae208`) that the earlier Path A permission logic used — another concrete tie
+  between the two subsystems, not just a structural guess.
+- A second, more granular bootstrap-ordering gate beyond the single "SAPT bootstrapped" flag:
+  checks a specific bit (bit 11) of a bootstrap-stage bitmask and panics
+  ("Expected bootstrap stages not reached") if that exact stage hasn't completed yet — SPTM
+  tracks bootstrap progress at a finer granularity than previously documented.
+- A reference-counted "frame-type-specific-data" shared/exclusive guard (retain/release style)
+  with its own explicit corruption checks: releasing a shared reference panics if the refcount
+  was already zero or if the object was in exclusive (writer) mode
+  (`"rw_guard_release_shared"`) — another spot where SPTM refuses to silently continue on
+  unexpected state rather than risk acting on corrupted bookkeeping.
+- The operation's state-machine guard (introduced in the previous entry) is checked and enforced
+  on every exit path, not just the happy path: success transitions state `1 -> 3` (not back to
+  `0`), implying `3` is a "work done, pending finalize" state that a later call (likely
+  `MAP_CONTINUE` or a dedicated completion endpoint) must consume — consistent with this being a
+  genuinely multi-step protocol, not a single call that merely sounds like one.
+
+**Conclusion for this specific function**: thoroughly reviewed, no bug found — every state
+transition, refcount change, and permission decision is explicitly checked against its expected
+invariant, with an immediate panic (not a silent fallback) on any violation. The valuable result
+here is architectural, not a vulnerability: confirming that GPU memory management and DMA/IOMMU
+device memory management both ultimately answer to the same one permission-decision table in
+SPTM, which narrows where a real permission bug would have to live if one exists — in that shared
+table or its per-domain config data, not in either caller separately.
