@@ -4952,3 +4952,26 @@ This function is long enough that a single pass does not meet this project's "no
 logging the real guardrail found so far and marking the remainder (page-table entry reference-
 counting and the leaf-insertion logic past this point) as not yet audited, to keep research
 moving rather than rushing a conclusion on a function this size and this security-relevant.
+
+---
+
+## 2026-12-30 (completed full review of SPTM_FUNCTIONID_MAP_PAGE: confirms a real double-mapping guard and correct refcount/cleanup discipline throughout; no bug found)
+
+Finished reading the remainder of `MAP_PAGE`'s real handler. The rest of the function:
+
+- Enforces that the target leaf page-table slot's level field matches the expected child level
+  exactly before proceeding, and uses an explicit single-use "claim" flag (set once, checked for
+  already-being-set) to prevent two concurrent mapping operations from targeting the same leaf
+  slot.
+- **The core mapping-installation loop explicitly checks every physical-address sub-slot it is
+  about to fill is still zero before writing to it**, and if any slot is found already occupied
+  partway through, the whole operation is aborted (the partial mapping is torn back down via a
+  dedicated unmap helper) and a distinct error code is returned rather than silently overwriting
+  an existing mapping — a genuine double-mapping guard.
+- Reference counts on every structure touched (the child leaf, the containing table, and the root)
+  are released in the correct order at the end, using the same decrement/zero-check/double-release
+  panic discipline already confirmed safe elsewhere in SPTM today.
+
+**No bug found anywhere in `MAP_PAGE`** after a complete read. This closes out this function with
+the same confidence level as the other fully-reviewed SPTM operations today. Continuing the
+breadth sweep of unreviewed function IDs next.
