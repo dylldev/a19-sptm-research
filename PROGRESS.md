@@ -3606,3 +3606,16 @@ based on the caller's flag, a matching reference-count decrement afterward (with
 check), and correct read-write-guard release on every exit path, including the less common branch
 that also releases a secondary tracking structure. Simpler than the stage-2 version, consistent
 in discipline. No bug found. This completes both stage-1 and stage-2 guest TLB-operation reviews.
+
+---
+
+## 2026-12-30 (SPTM_FUNCTIONID_UPDATE_DISJOINT confirmed to share the already-reviewed UNMAP_TABLE engine; UPDATE_DISJOINT_MULTIPAGE has a null dispatch slot)
+
+Checked `SPTM_FUNCTIONID_UPDATE_DISJOINT`'s real dispatch entry (`FUN_fffffff0271101f8`) — it's a
+bare tail-call into `FUN_fffffff02710f34c`, the same intermediate-page-table engine already fully
+reviewed under `UNMAP_TABLE` (consistency cross-check, correct TLB ordering, correct refcount
+release, no bug). No separate review needed; this operation reuses that same verified engine.
+
+**`SPTM_FUNCTIONID_UPDATE_DISJOINT_MULTIPAGE`'s own real dispatch entry is null**, the same
+"named operation, no separately dispatchable handler" pattern already confirmed for `GUEST_EXIT`,
+`IOFILTER_PROTECTED_WRITE`, and `UNTAG_PAPT_MULTIPAGE`.
