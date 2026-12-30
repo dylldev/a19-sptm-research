@@ -3093,3 +3093,26 @@ once `UNMAP_REGION`/`UNMAP_DISJOINT` are reviewed to confirm the full teardown p
 Within what this function itself does: strict bitmask validation, a correctly-scoped bit update,
 and correct reference-count release under the read-write-guard discipline on every path. No bug
 found in what's reviewed here.
+
+---
+
+## 2026-12-30 (resolved the NEST_REGION/UNNEST_REGION asymmetry: UNMAP_REGION's real handler is the actual teardown workhorse, no bug)
+
+Followed up directly on the asymmetry flagged in the previous entry by reviewing
+`SPTM_FUNCTIONID_UNMAP_REGION`'s real handler (its dispatch entry is a one-line wrapper around
+`FUN_fffffff027110990`, the actual implementation).
+
+This confirms the suspected explanation cleanly: this generic unmap function is the real
+heavy-lifting teardown mechanism — it processes a bounded batch (at most 64 pages per call,
+validated explicitly), uses correctly-formed "preflight" and "finalize" callback function pointers
+(rejecting the call outright if either is null) so callers can plug in page-type-specific
+behavior, uses an optimistic-concurrency retry when a page's current state doesn't match what was
+last read (consistent with the pattern already confirmed in the leaf-table condemn/uncondemn
+review), and performs the correct barrier/TLB-invalidation sequencing only when something was
+actually changed, correctly adjusting whether the barrier needs to be "strong" (`dsb ish`-style)
+based on whether any of the unmapped pages needed stronger ordering. Reference-count release is
+checked and correct on every exit path, including the retry loop.
+
+This settles the earlier open question: `UNNEST_REGION`'s simple flag update was correctly
+understood as the second half of a two-step teardown, with `UNMAP_REGION` doing the real work.
+No bug found in either operation.
