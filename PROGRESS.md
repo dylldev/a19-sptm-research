@@ -3735,3 +3735,33 @@ management or display state) as the system moves into its low-power hibernation 
 the kind of operation that whitelist was built to guard. No bug found (already covered under the
 correction entry). This completes a full, correctly-attributed review of the three-step
 `HIB_BEGIN` → `HIB_VERIFY_HASH_NON_WIRED` → `HIB_FINALIZE_NON_WIRED` hibernation sequence.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SPTM_SERIAL_PUTC: real content is a one-time, irreversible debug-serial-disable hardening step, not character output; SERIAL_DISABLE and OUTPUT_AREA both have null dispatch slots; no bug)
+
+Reviewed `SPTM_FUNCTIONID_SPTM_SERIAL_PUTC`'s real handler (`FUN_fffffff0270d891c`), verified via
+the dispatch table. Despite the name, this function does not write a character to the serial
+port. **It clears the same debug/serial-enable flag** (`DAT_fffffff027120dd8`) encountered earlier
+today in the real `UNCONDEMN_LEAF_TABLE` correction, and marks a bootstrap milestone as reached
+with the standard double-set guard panic.
+
+This reads as genuine, intentional security hardening: permanently disabling whatever debug
+serial-output path that flag gates, once boot reaches a specific stage — consistent with reducing
+the attack surface for leaking kernel/SPTM state through a leftover debug console once the system
+is meant to be running securely. Because the bootstrap-stage flag can only be set once (the
+standard double-set guard), this disabling is irreversible for the rest of that boot. No bug
+found; if anything this is a positive security-hardening finding, just filed under a misleading
+dispatch name.
+
+**Checked `SPTM_FUNCTIONID_SPTM_SERIAL_DISABLE` and `SPTM_FUNCTIONID_OUTPUT_AREA` directly against
+the dispatch table: both have null handlers**, the same "named operation, no separately
+dispatchable handler" pattern already confirmed for several others today (`GUEST_EXIT`,
+`IOFILTER_PROTECTED_WRITE`, `UNTAG_PAPT_MULTIPAGE`, `UPDATE_DISJOINT_MULTIPAGE`). Nothing further
+to review for either.
+
+**This completes direct dispatch-table verification of every `SPTM_FUNCTIONID_*` operation on the
+original master list compiled across this project's sessions.** Several turned out to be null
+dispatch slots (operations folded into another handler or not exposed through the main table at
+all), and several others turned out to be real code whose dispatch name did not match its actual
+behavior — all now corrected with direct evidence rather than left as assumptions.
