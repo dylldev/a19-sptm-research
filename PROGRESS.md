@@ -2743,3 +2743,24 @@ the handler internally branches on whether the matching region slot is already a
 unmap/free path: zeroes the SART hardware registers for that slot, drops the per-region refcount,
 decrements the active-region count) or not yet allocated (the map/allocate path, already
 reviewed). No separate review needed; already covered. No bug found in either direction.
+
+---
+
+## 2026-12-30 (reviewed SPTM_SART_SET_STATE: completes full coverage of all 3 SART operations, same bounds check applies universally, no bug)
+
+Reviewed `sptm_sart_set_state` (`FUN_fffffff0270dea64`), the third and last distinct SART
+operation. Confirmed it calls the exact same bounds-validation function
+(`FUN_fffffff0270de514`) already reviewed and resolved as safe two entries back — meaning the
+hardcoded, per-hardware-version address-range restriction applies consistently across all three
+SART operations, not just map/unmap.
+
+Beyond that shared check, this handler: restricts its two mode parameters to small enumerated
+ranges (one to 0/1, the other to 0/1), searches for a genuinely free region-tracking slot rather
+than reusing one still in use, and checks the resulting active-region count against the same
+hardcoded per-version maximum slot count before committing. Uses the same single-writer
+"state guard" mutual-exclusion mechanism seen in map/unmap, consistently applied.
+
+**This completes full coverage of SART's entire external interface** (`MAP_REGION`,
+`UNMAP_REGION`, `SET_STATE`). No bug found in any of the three, and the one genuinely significant
+question this area raised — the missing per-page ownership check — was resolved two entries back
+as safe-in-practice for modern hardware due to the hardcoded, extremely tight bound values.
