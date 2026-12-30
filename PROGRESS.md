@@ -4724,3 +4724,51 @@ review to date. No genuine blocker has been hit; research continues from here as
 identified (for example, a fresh pass over areas already marked "likely benign" with even deeper
 instruction-level scrutiny, or extending the same dispatch-table-triple method to any SPTM/TXM
 function IDs not yet attempted).
+
+---
+
+## 2026-12-30 (new research angle: found ~38 total SPTM function IDs exist, most never individually reviewed; investigated SIGN_USER_POINTER and AUTH_USER_POINTER — a major decompiler-blind-spot finding plus a genuine architectural asymmetry worth following up)
+
+With every previously-flagged open item now resolved, searched for every `SPTM_FUNCTIONID_*`
+debug string in the binary to find fresh, concrete research targets rather than re-treading
+closed ground. There are roughly 38 total function IDs; only a handful (LOCKDOWN,
+CONFIGURE_ROOT, BATCH_SIGN_USER_POINTER, GUEST_VA_TO_IPA, SET_SHARED_REGION) have been
+individually reviewed across this project's history. Picked the two most security-critical
+unreviewed ones — the core single-pointer PAC primitives `SIGN_USER_POINTER` and
+`AUTH_USER_POINTER` — and confirmed both real handlers via the dispatch-table-triple method
+(`SIGN_USER_POINTER` → `FUN_fffffff027114bb4`, `AUTH_USER_POINTER` → `FUN_fffffff027103228`).
+
+**Important methodology finding**: `SIGN_USER_POINTER`'s decompiled C looked, at first glance,
+like it does almost nothing — it validates a parameter, flips a system-register bit, and
+"returns param_1 unchanged," with no sign of any actual pointer-authentication instruction
+anywhere in the pseudocode. The decompile carried a `/* WARNING: Removing unreachable block */`
+note. Reading the raw ARM64 instructions directly instead of trusting the decompile revealed the
+real function signs the pointer using the ARMv8.3 PAC data-key instructions (`PACDA`/`PACDB`-
+family, recognizable by their consistent instruction encoding), via two different instruction
+variants selected by the validated parameter (which must be exactly 0 or 2) — this is almost
+certainly a key-selection bit choosing between two PAC key variants. **Ghidra's decompiler
+completely dropped these real signing instructions from the pseudocode with no warning that
+would make that obvious on its own** (the "unreachable block" note undersold how much was
+actually hidden) — meaning any other SPTM/TXM function whose decompile looks suspiciously trivial
+should be checked against raw instructions before being trusted, even without a visible "bad
+instruction" banner. This is a meaningful addition to this project's established methodology.
+
+**Separately, and more interestingly**: `AUTH_USER_POINTER`'s real handler decompiled cleanly (no
+hidden-block warning, and its raw prologue instructions confirm the decompile is complete), and
+it performs **no pointer-authentication hardware instruction at all**. Instead, it is a one-time
+setup call: it panics if called a second time (a clean double-set guard), searches a table of
+registered kernel-collection memory regions for one literally named `"BootKC-rx"`, validates
+that a caller-supplied address falls within that region's bounds, and then stores that address
+into a single global slot as "the" registered range — nothing more.
+
+**This is a genuine, honestly-flagged open question, not yet resolved**: given the debug name
+"AUTH_USER_POINTER" but real behavior of "register a validated code range exactly once," where
+does the actual per-pointer PAC authentication (the `AUTDA`/`AUTDB`-family hardware check)
+happen for a pointer previously signed by `SIGN_USER_POINTER`? Two hypotheses, neither yet
+confirmed: (a) real per-call authentication happens entirely in guest/kernel code using the raw
+ARM64 `AUT*` instructions directly, without ever calling into SPTM, with this SPTM call only
+bootstrapping the one legitimate code region allowed to do so; or (b) there is a separate,
+differently-named SPTM function ID that does the real per-pointer authentication and this one is
+mislabeled or serves a different, narrower sub-purpose. No bug asserted either way — this is
+flagged as the clear next concrete research target, continuing from today's momentum rather than
+re-closing already-settled ground.
