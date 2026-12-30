@@ -3589,3 +3589,20 @@ before use, so an out-of-range input cannot by itself cause an out-of-bounds jum
 each individual branch (very likely small, level-specific constant/shift selection, given how
 close together the 10 targets are packed) remains an open item for a future pass with proper
 jump-table base resolution.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_GUEST_STAGE1_TLBOP: stage-1 counterpart to the already-reviewed stage-2 TLB op, no bug)
+
+Reviewed `SPTM_FUNCTIONID_GUEST_STAGE1_TLBOP`'s handler (`FUN_fffffff0271145fc`), verified via the
+real dispatch table — the stage-1 TLB-invalidation counterpart to the already-reviewed
+`GUEST_STAGE2_TLBOP` (stage-2/nested-virtualization). This one covers a guest's own regular
+(stage-1) page-table TLB entries.
+
+Confirmed: frame-type-class validation on the target structure, a bounded reference-count
+increment (with an explicit overflow check, bound 0x80a) held for the duration of the
+invalidation call, correct selection between a full-invalidate and a targeted-invalidate mode
+based on the caller's flag, a matching reference-count decrement afterward (with an underflow
+check), and correct read-write-guard release on every exit path, including the less common branch
+that also releases a secondary tracking structure. Simpler than the stage-2 version, consistent
+in discipline. No bug found. This completes both stage-1 and stage-2 guest TLB-operation reviews.
