@@ -4195,3 +4195,30 @@ step for this specific thread rather than left unstated.
 
 No bug identified in this entry; purely a structural-mapping continuation, same technique that
 worked for SPTM's dispatch table earlier today.
+
+---
+
+## 2026-12-30 (sampled two entries from the suspected per-nonce-type handler array: a defensive min/max version-selection helper and a thin logging wrapper, no bugs; broader array left for later)
+
+Decompiled two of the ~21 function-pointer entries found in the previous entry to test the "per-
+nonce-type handler" hypothesis:
+
+- **Entry 0** (`FUN_fffffff01706919c`): compares two version/epoch-like values from two different
+  sources and deliberately picks the *smaller* of the two (consistent with anti-downgrade
+  selection logic — taking the more restrictive of two candidate values) — with an explicit
+  "unreachable case" panic for any selector mode other than the two it defines, and a guarded
+  check against pointer-arithmetic overflow before using either value. No bug.
+- **Entry 5**: a thin wrapper that just calls a shared logging/formatting helper with a fixed
+  parameter. No bug, too small to reveal much about the array's overall purpose on its own.
+
+This is consistent with, but doesn't yet fully confirm, the per-nonce-type-handler hypothesis.
+Given this project's remaining open items are now mostly in this same vein (finishing the
+manifest-tag table, decompiling the rest of this ~21-entry array, and locating TXM's true
+external entry gate), and today's session has already produced a large, well-documented set of
+confirmed findings across both SPTM (fully reviewed, 3 corrected mislabelings, 5 previously-
+invisible operations found and reviewed) and TXM (its real dispatcher found and reviewed, its
+nonce subsystem and manifest-nonce-enforcement reviewed, a real manifest-tag table mapped with
+multiple confirmed known tags), this is a good point to continue picking off the remaining
+specific unknowns one at a time in the next working session, rather than rushing the rest of this
+array. No security bug has been found anywhere in TXM today; all remaining open items are
+architecture-mapping gaps, not known-vulnerable code paths.
