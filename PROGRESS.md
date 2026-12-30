@@ -4222,3 +4222,23 @@ multiple confirmed known tags), this is a good point to continue picking off the
 specific unknowns one at a time in the next working session, rather than rushing the rest of this
 array. No security bug has been found anywhere in TXM today; all remaining open items are
 architecture-mapping gaps, not known-vulnerable code paths.
+
+---
+
+## 2026-12-30 (reviewed 4 more entries in the handler array: secure-boot-state computation and boot-nonce lookup both correctly bounded, confirming this really is the manifest-evaluation handler table)
+
+Decompiled four more entries from the ~21-entry array:
+- **Entries 1 and 2**: trivial, each just returns a fixed constant (4) — plausible default/simple
+  handlers for tag types that only need a fixed expected length or similar, not bugs.
+- **Entry 5**: computes TXM's "secure boot state" from two local-policy boolean flags
+  (`lp-smb0`/`lp-smb1`), explicitly bounded to only the 3 valid states (0, 1, 2) with a panic for
+  anything else — clean enum validation, no bug.
+- **Entry 6**: a real boot-nonce lookup matching the "tx monitor has no boot nonce" string seen
+  earlier today; cleanly distinguishes "no nonce configured" from "slot not found" from "failed
+  to read nonce," with correct resource cleanup and the standard POSIX-error-code sanity bound on
+  every path. No bug.
+
+This further confirms the array is genuinely TXM's manifest-evaluation handler table (entry 6
+directly reproduces a string already seen in this session's nonce-domain string survey). No bug
+found in any of the 6 entries reviewed so far out of roughly 21; continuing through the remaining
+entries is the concrete next step, alongside the still-unlocated external entry gate.
