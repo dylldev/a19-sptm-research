@@ -1570,3 +1570,41 @@ This closes the single longest-running open question in the TXM side of this pro
 min/max bounds-clamping helper found earlier this session (reached via the "invalid min/max"
 panic string) is real, working code reached through a different path — not through this disabled
 entry point — and that finding stands independently of this conclusion.
+
+---
+
+## 2026-12-30 (major: traced TXM's real IMG4 signature-verification sequencing — fail-closed at every gate, no CoreTrust-bypass-style flaw found)
+
+Followed the "Image4: manifest evaluation" strings down into real code for the first time this
+session, specifically looking for the historical class of bug that enabled real jailbreaks
+(CoreTrust bypass): a signature-check function that treats success as "not one of these known
+error codes" instead of "exactly zero," letting an unexpected return value slip through as
+success.
+
+Traced three levels of real, substantial code:
+
+1. **`FUN_fffffff017072dc0`** — the actual call into CoreTrust (`coreTrustVerifySignature`),
+   invoked through a function pointer reached via a context structure (not a static call Ghidra
+   can see directly, consistent with a pluggable crypto-backend design). The check is
+   `if ((int)uVar1 != 0)` — the safe pattern: anything other than exactly zero is treated as
+   failure. This is **not** the vulnerable pattern from the historical bypass.
+2. **`FUN_fffffff017072ac8`** — the top-level entry: tries a primary decode implementation, falls
+   back to a secondary one, and if *neither* is available, explicitly fails closed
+   (`"unable to resolve a valid decode implementation"`, error code `8`) rather than silently
+   skipping verification.
+3. **`FUN_fffffff017072bdc`** — the real sequencing: computes the manifest's identity/digest
+   first and checks it's exactly `0` before proceeding at all; if the manifest is too large for
+   the hash buffer, fails closed (`"insufficient space for manifest hash"`); only calls into the
+   actual signature-check path if every prior gate passed; a failed digest computation is its own
+   hard error (`0xf`); and only on a confirmed-successful chain does it copy the computed digest
+   out and report success. Every branch that isn't the fully-successful path returns a nonzero
+   error code — there is no path from "something failed or was skipped" to "report success."
+
+**This is a solid, specific, positive security finding**: TXM's actual image-signature
+verification sequencing, the single most consequential check in this entire system, is fail-closed
+at every gate examined, and does not reproduce the specific flaw class that enabled real-world
+jailbreaks on earlier iOS/SPTM-predecessor systems. This doesn't rule out a bug deeper inside
+CoreTrust itself (a separate, unexamined component) or in the as-yet-unexamined payload-evaluation
+path (the `"payload evaluation: starting signature evaluation"` string, structurally similar but
+not yet traced), but the orchestration logic in TXM itself, at every level checked, handles
+failure correctly.
