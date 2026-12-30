@@ -4642,3 +4642,29 @@ in this dispatch mechanism.
 all three `halt_baddata` artifacts, `BATCH_SIGN_USER_POINTER`'s true purpose, and now all 10
 `GUEST_VA_TO_IPA` jump targets. SPTM's review is now complete with no open questions remaining
 and no security bug found anywhere in it. Continuing with TXM's remaining open items next.
+
+---
+
+## 2026-12-30 (completed the remaining tail of chain stage 1: covers esdm-fuses, secureboot-certificate-format, kcinstall/sideload nonce handling, boot-uuid check; no bug — closes out full review of this stage)
+
+Read through the remaining, previously-unreviewed tail of the first chained chip-identity
+dispatcher stage (`FUN_fffffff017069a2c`). It covers several more named properties and small
+operations: `esdm-fuses`, `secureboot-certificate-format`, a "no boot uuid set" explicit error
+path (rather than reading uninitialized/zeroed data), and nonce-digest handling for sideloaded
+chip installs (`kcinstall`) and chip installer nonce copying — all following the identical
+careful discipline already confirmed throughout this stage and the rest of TXM today: specific,
+distinguishable error messages per failure type, correct resource cleanup on every path, and the
+same POSIX-error-code sanity bound. No bug found. This completes full review of chain stage 1.
+
+### TXM research status after today's work
+
+Every operation TXM's real Image4 dispatcher defines has been reviewed; its nonce subsystem and
+manifest-nonce enforcement are reviewed; its coreTrust delegation is confirmed; its manifest-tag
+table is mapped with several genuine Apple tags confirmed; its general security-property
+dispatcher and the first full stage of its chained chip-identity dispatcher are both fully
+reviewed; and its real boot entry point and GXF endpoint-registration mechanism (a supervisor
+call handing SPTM small trampoline stubs) are now understood with byte-level confidence. No
+security bug found anywhere in TXM today. What remains genuinely open: the latter chained-
+dispatcher stages beyond stage 1 (partially sampled, not fully exhausted), and the specific
+register-content consequence of the top-level Image4 dispatcher's opcode-6 fallthrough (narrowed
+but not conclusively settled). Both are reasonable candidates for the next research session.
