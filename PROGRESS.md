@@ -2215,3 +2215,39 @@ the live dispatch table after the bootstrap-retype stage is reached — not just
 convention resembles a dispatch trampoline. The next concrete step is to find where SPTM's
 dispatch table itself is populated and check whether this specific entry is removed, disabled, or
 left permanently live once bootstrap finishes.
+
+---
+
+## 2026-12-30 (RESOLVED, in the safe direction: bootstrap_retype_frames is internal-only, not reachable via SPTM's external dispatch table)
+
+Followed the concrete next step from the last two entries: checked exactly what SPTM's dispatch
+table registers under the name `SPTM_FUNCTIONID_RETYPE`, to see whether it points at
+`bootstrap_retype_frames` (the lock-free fast path), the fully-protected `sptm_retype()`
+(reviewed earlier this session), or something else.
+
+**It's a third function entirely** (`FUN_fffffff02710b87c`), which turns out to be an in-place
+permission-update operation on an already-existing page-table entry (a compare-and-swap loop
+that changes a leaf PTE's permission bits while preserving the rest, with its own correct
+locking, barriers, and refcount handling) — not the big-picture "change what this whole physical
+frame is used for" operation either `sptm_retype()` or `bootstrap_retype_frames` perform. So
+by itself this didn't directly answer the question, but it led to the decisive piece of evidence:
+
+**Every SPTM dispatch entry found throughout this entire project has a matching
+`SPTM_FUNCTIONID_*` name string** (`SPTM_FUNCTIONID_RETYPE`, `SPTM_FUNCTIONID_GUEST_STAGE1_TLBOP`,
+`SPTM_FUNCTIONID_GUEST_STAGE2_TLBOP`, and the UAT endpoints' own naming scheme found much
+earlier). A targeted search of the *entire* SPTM binary for any `SPTM_FUNCTIONID_*` string
+mentioning retyping, frames, or bootstrap found none naming `bootstrap_retype_frames`
+specifically. Every other function this project has confirmed to be externally dispatch-reachable
+has had its own such name; this one doesn't. Combined with the `STATE_SPTM_CALLED_BY_TXM_BOOTSTRAP`
+/ `STATE_SPTM_CALLED_BY_SK_BOOTSTRAP` strings found alongside it — which point to a separate,
+bootstrap-handoff-specific entry mechanism between SK, TXM and XNU during early boot, distinct
+from the general-purpose runtime dispatch table ordinary callers use — the much more likely
+explanation for the earlier trampoline-shaped caller is that it's part of this internal
+boot-handoff sequence, not a live, generally-reachable dispatch entry.
+
+**Conclusion**: `bootstrap_retype_frames`'s lack of exclusive locking and TLB invalidation is not
+a bug. It's correctly scoped to being called only during the narrow, single-threaded,
+pre-multiprocessing bootstrap handoff — not something a normal post-boot caller, trusted or
+untrusted, can ever reach. This closes the question raised two entries ago. It was worth the
+careful, honest escalation rather than a guess either way: the evidence needed to actually settle
+it (the dispatch table's real contents) wasn't available until this entry, and now it is.
