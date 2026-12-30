@@ -3619,3 +3619,36 @@ release, no bug). No separate review needed; this operation reuses that same ver
 **`SPTM_FUNCTIONID_UPDATE_DISJOINT_MULTIPAGE`'s own real dispatch entry is null**, the same
 "named operation, no separately dispatchable handler" pattern already confirmed for `GUEST_EXIT`,
 `IOFILTER_PROTECTED_WRITE`, and `UNTAG_PAPT_MULTIPAGE`.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNMAP_DISJOINT: real content defines a shared region's bounds, resolving a missing piece of the shared-region family; no bug)
+
+Reviewed `SPTM_FUNCTIONID_UNMAP_DISJOINT`'s real handler (`FUN_fffffff02711182c`), verified
+directly against the dispatch table. Despite the name, this function has nothing to do with
+unmapping a disjoint set of pages — **it is the one-time setup step that defines a shared
+region's virtual-address bounds**, writing directly into the same per-shared-region-ID bounds
+table (`DAT_fffffff027124150`/`DAT_fffffff027124158`) already confirmed to be read by
+`CONFIGURE_SHAREDREGION` and `NEST_REGION` earlier today. This resolves a gap in the shared-region
+story: something had to populate that bounds table before those two operations could use it, and
+this is that something.
+
+Confirmed:
+- Acquires a per-shared-region-ID lock (requires the lock field to already be in a specific
+  "free" state, panicking otherwise, then marks it busy).
+- Rejects the sentinel shared-region ID (0xff) and requires the target ID's own state to be an
+  expected starting value, panicking with "Unexpected shared region state" otherwise.
+- Runs the bounds definition through a strict one-directional state machine
+  (state 1 → 2 → 3), with an explicit self-check after each transition
+  ("Unexpected failure while attempting to configure a shared region") confirming the write
+  actually landed as expected before continuing — meaning the same shared-region ID cannot be
+  redefined without an external reset of its state back to the starting value.
+- Computes and stores the base address and byte size for the region from the validated,
+  bounds-checked address range supplied by the caller.
+- Releases the lock at the very end, only after the whole definition has completed.
+
+No bug found — the one-time, state-machine-gated definition is sound, and prevents a shared
+region's bounds from being silently redefined once set. This is now the third operation (after
+`CONFIGURE_SHAREDREGION` and `NEST_REGION`) found to touch this one shared-region bounds table,
+and clarifies the order they must run in: this "define bounds" step first, then
+`CONFIGURE_SHAREDREGION`, then `NEST_REGION`.
