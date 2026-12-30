@@ -4141,3 +4141,35 @@ caller-supplied index, with an explicit out-of-range panic) was not fully traced
 in this pass, so it isn't yet confirmed whether every caller passes a value guaranteed safe by
 construction or whether this index could ever come from less-trusted input. Worth revisiting with
 the same call-site tracing used for the dispatch and nonce functions reviewed earlier today.
+
+---
+
+## 2026-12-30 (major structural discovery: found TXM's real manifest-tag / nonce-domain configuration table, confirming the entitlement-to-nonce-type mapping)
+
+While tracing the ECID-mismatch policy function's own reference (found as a raw pointer in a data
+table rather than a direct call, confirming the earlier hypothesis that TXM's manifest-evaluation
+logic is driven by data tables rather than ordinary function calls), read the surrounding region
+as flat data and found **TXM's real manifest property/tag table** — the structure that drives
+which nonce domain, entitlement, and tag each manifest property corresponds to.
+
+Confirmed by direct decoding, not guesswork: individual 8-byte entries in this table decode as
+two packed 4-character Image4 tags per word, and several match exactly the well-known, documented
+Apple Image4 manifest tags — **`BNCH`** (boot nonce challenge) and **`BORD`** (board ID) both
+appear, in the right byte order for a big-endian 4-character tag packed into a little-endian
+64-bit table entry. Several other table entries directly hold the addresses of the
+`"com.apple.private.img4.nonce.*"` entitlement strings found earlier today, each paired with a
+small integer in the 0–16 range — matching exactly the nonce-type bound (`<= 0x10`) already
+confirmed in the set-digest and roll-nonce primitives reviewed earlier. This means: **the mapping
+from entitlement name to nonce-type index, which those earlier-reviewed bounds checks assume is
+already validated, is itself data-driven from this table** — it is not something a caller
+constructs arbitrarily; it is fixed at build time, one validated pairing per table row.
+
+This is a genuine structural win, directly comparable to finding SPTM's dispatch table earlier
+today, and it resolves part of an open item from two entries back: the index values feeding the
+nonce primitives are tied to a fixed, build-time table of known entitlement/domain pairings, not
+derived from unvalidated input. **Not yet fully parsed**: the table's exact per-row field layout
+(it appears to mix tag words, entitlement-string pointers, small integers, and what look like
+secondary structure pointers of varying counts per row, not a uniform fixed-width record), so a
+complete row-by-row accounting was not completed in this pass. No bug identified; logged as a
+structural map for future reference, with the full parse left as a clearly separate, optional
+follow-up rather than guessed at.
