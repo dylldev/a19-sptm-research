@@ -5122,3 +5122,20 @@ returns a small value from a fixed offset in that CPU's struct — the same fiel
 today to be checked for consistency inside SPTM's generic cross-domain dispatch engine. This
 reads as a simple, bounds-checked accessor used by other code to fetch a CPU's registered
 identity/generation value, not an operation with mutating side effects. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SLIDE_REGION: confirms real bounds checks on the fixup-chain count and per-entry type validation before applying ASLR slide; no bug found)
+
+Confirmed `SLIDE_REGION`'s real handler (`FUN_fffffff027111258`) via the dispatch-table-triple
+method. This is SPTM's handler for applying ASLR slide to a chained-fixup region at boot (the
+same chained-pointer-fixup format XNU uses for kernel/kext relocations). Confirmed real
+guardrails: the region's total entry count is bounds-checked against a fixed maximum (`0x4000`
+divided by the 24-byte-per-entry stride) before any processing starts; each page touched is
+validated to have a legitimate page-type with valid type-specific data before being treated as
+fixup-bearing memory; and a specific permission-consistency check cross-references a page's type
+class against a flag bit in the fixup metadata, rejecting a mismatch. The core walk delegates
+each fixup-chain page to a dedicated chain-walking helper with explicit starting/ending function
+pointers, and aggregates a "retry needed" status rather than ever silently dropping a failure.
+
+No bug found in this pass. Continuing the sweep.
