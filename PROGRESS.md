@@ -3999,3 +3999,29 @@ guard returning a specific error code rather than silently overwriting an existi
 — and only then copies the caller's parsed fields into the slot and finalizes it. Resource
 cleanup, the result-code sanity bound, and the stack-canary check all match the discipline seen
 in operation 0. No bug found.
+
+---
+
+## 2026-12-30 (reviewed TXM's reachable operation 4: "roll nonce" with an entitlement gate, and reviewed the dead table-index-6 handler "set boot uuid" for completeness; no bugs)
+
+Reviewed operation 4 (`FUN_fffffff0170686f8`) — confirmed by its own error string to be "roll nonce"
+for a given handle. Same handle-lookup pattern as operation 3, but adds an explicit entitlement
+check before rolling the nonce (logging "caller not entitled to roll nonce" and returning an
+error if the check fails, rather than proceeding). Correct resource cleanup on every path. No bug.
+
+Also reviewed the handler sitting in table slot 6 (`FUN_fffffff01706883c`, confirmed in the
+previous entry to be resolved but never actually invoked by the dispatcher's switch body) for
+completeness, since it was easy to check. Its own error string identifies it as "set boot uuid" —
+parses a 16-byte input and calls a setter, with the same handle/resource-cleanup discipline as the
+others, and no bug in its own logic. It sits in the function table as a fully-implemented,
+real feature, but (per the confirmed finding two entries back) this particular dispatcher's switch
+body has no case that reaches it with the current build's code.
+
+**This completes review of every TXM dispatch operation reachable through this entry point that
+was discovered in this session** (0 "set release type", 3 "configure handle slot", 4 "roll
+nonce"; 1 and 2 explicitly disabled on this variant; 5 unreachable/dead due to a null table entry;
+6 resolved but never called by the switch, "set boot uuid"). No bugs found in any handler's own
+logic. The remaining open items are architectural, not implementation bugs: locating the real GXF
+entry gate (to settle whether an opcode of 6 is externally reachable at all) and confirming
+exactly what register content an opcode-6 request would return given the switch's fallthrough
+behavior.
