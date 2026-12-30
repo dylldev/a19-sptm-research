@@ -1072,3 +1072,30 @@ handles a synchronous exception from a lower/other execution context — that ha
 "which domain is calling" actually gets captured from real hardware state, closing the loop on
 whether `caller_domain` (the permission-gate check mapped earlier) can ever be influenced by
 anything other than genuine hardware context.
+
+---
+
+## 2026-12-30 (exception vector table confirmed unreachable by static analysis — a real limit, not a tooling gap)
+
+Tried to read the actual code at the exception vector table (`vbar_el1 = 0xfffffff0270bd000`)
+found in the previous entry, to trace exactly how `caller_domain` gets captured at dispatch time.
+Ghidra confirms: **no function exists at that address** — it never disassembled this region as
+code at all. This makes sense and is a genuine limit, not something either decompiler can fix:
+`vbar_el1` is set via a plain system-register write, which static analysis has no way to follow
+as a control-flow edge. The vector table is reached only when actual CPU hardware delivers an
+exception there — invisible to any tool that only looks at the binary's own branches and calls,
+Ghidra and Hopper alike. The raw bytes are present and readable (confirmed via `read-bytes`), so
+someone could hand-disassemble the 16 vector slots directly, but neither available decompiler
+will do it automatically, and doing it by hand is a large, separate task of its own.
+
+**Honest conclusion on the "can domain identity be forged" question**: not fully closed, and
+probably cannot be closed by static analysis of this binary alone — it would need either manual
+disassembly of the vector table by hand, or dynamic analysis (tracing an actual SMC call on real
+hardware or in an emulator). Recording what *is* established: the permission-check code itself
+(mapped two entries back) reads `caller_domain` fresh from per-CPU state at the moment of
+dispatch, which is consistent with (but does not, on its own, prove) that identity being
+hardware-derived rather than caller-suppliable — the missing piece is specifically how that
+per-CPU state field gets its value, which sits in the unreachable-by-static-analysis vector table
+code.
+
+Moving to other concrete, directly checkable threads for the rest of this session.
