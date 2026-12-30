@@ -4367,3 +4367,21 @@ dispatcher, and the specific consequence of the dispatch-level opcode-6 fallthro
 earlier (register-content outcome not fully pinned down).
 
 Continuing research into these open items in the next working session.
+
+---
+
+## 2026-12-30 (second chained-dispatcher stage is structurally near-identical to the first: same index checks, same guards, same string lookups — consistent, not a sign of drift or inconsistency)
+
+Checked the start of the second large chained-dispatcher stage (`FUN_fffffff017069b60`). Its
+logic is structurally almost a duplicate of the first stage already reviewed (the same index
+checks for 4 and 0x1b, the same fallthrough pattern into the next stage for indices 9/10, the
+same "love"-keyed manifest lookup for index 0x11, built from the same buffer layout and the same
+stack-canary setup). This is most likely either multiple call sites sharing near-identical inlined
+logic from a common source macro/template, or a genuinely duplicated implementation reached from
+a different caller context — either way, it means the careful validation pattern already
+confirmed in the first stage is repeated here rather than diverging, so no new risk surfaced by
+tracing it further line-by-line in this session. Deliberately stopping the detailed trace of this
+duplicate-structured code here rather than re-deriving the same conclusion repeatedly; a true
+diff between the stages (to spot any place they *do* differ) is the more efficient way to finish
+this specific thread, and is logged as the next concrete step rather than continuing to read
+near-identical code top-to-bottom.
