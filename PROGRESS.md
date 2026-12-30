@@ -1988,3 +1988,35 @@ The refcount math itself is careful: a 16-bit counter, explicit overflow and und
 and increments/decrements done in bounded chunks of at most 0x40 at a time (looping rather than
 applying a large delta in one step) — consistent with the meticulous, fail-closed style found
 everywhere else in SPTM. No bug found in this function.
+
+---
+
+## 2026-12-30 (new thread: reviewed sptm_drop_table_refcnts, a high-value target for the classic page-table-refcount-underflow bug class)
+
+Found and read the real `sptm_drop_table_refcnts` (`FUN_fffffff0270ff588`), which runs whenever a
+child page table is being unlinked from its parent. This specific kind of logic — decrementing a
+page table's reference count when a mapping under it is removed — is exactly where real past iOS
+jailbreaks have found exploitable bugs (a reference count that can be dropped to zero, or below,
+while something still points at the "freed" table, leading to a dangling/reusable page-table
+page an attacker can still reach).
+
+What it actually enforces, confirmed from real code:
+1. Both the parent and child page-table entries must already be held exclusively (acquired)
+   before this runs at all.
+2. The child's own "mapping reference count" must be **exactly 1** — not zero, not more than
+   one — before it can be dropped to zero. This means a table can only be fully unlinked when
+   this is genuinely its *last* remaining reference; anything else panics rather than allowing a
+   premature drop.
+3. After that, the child's separate "nested reference count" (tracking references from tables
+   nested even deeper, i.e. grandchildren) must also already be zero — a table can't be dropped
+   while something is still nested underneath it.
+4. Only then does it decrement the *parent's* own refcount (using whichever of two separate
+   counters applies to the parent's specific type), and that decrement is itself checked for
+   underflow (panicking if the parent's counter was already at zero).
+
+This is exactly the right shape of defense for this bug class: every precondition that would let
+a table be unlinked while still legitimately reachable is checked and enforced before the actual
+decrement happens, not after. No bug found. A related helper was also discovered along the way —
+`FUN_fffffff0270fee20`, specifically used for one page-type exception (frame type `0x17`) — not
+yet reviewed itself and flagged as a natural next step, since it was deliberately skipped by this
+function to go a different path and hasn't been checked for the same invariants.
