@@ -2170,3 +2170,48 @@ it after the retype-frames bootstrap window closes. A targeted raw-bytes/instruc
 store instructions near the known cold-boot entry sequence (`0xfffffff0270bf000`, found earlier
 in this project) and any later "bootstrap finalize" function is the right approach, rather than
 reading all 250+ read-sites.
+
+---
+
+## 2026-12-30 (escalating the previous open question with strong new evidence: the bootstrap stage mechanism is confirmed one-way, and bootstrap_retype_frames has no "still-early-enough" check at all)
+
+Found direct, strong evidence bearing on the question raised in the previous entry. SPTM has a
+named pair of functions, `bootstrap_stage_announce` and two enforcement variants,
+`bootstrap_stage_enforce_after` and `bootstrap_stage_enforce_before`:
+
+- **`bootstrap_stage_announce`** panics with `"Attempted to announce bootstrap stage that has
+  already been reached"` if the same stage is announced twice. This directly confirms the
+  stage-progress bitmask is a strict, one-way ratchet: once a stage bit is set, it is never
+  cleared and never re-announced. There is no mechanism to "go back" to an earlier stage.
+- SPTM has *two* different enforcement checks available to code that wants to gate itself by
+  boot stage: **`enforce_after`** (require that at least stage N has been reached — a *minimum*
+  bound) and **`enforce_before`** (require that stage N has *not yet* been reached — a *maximum*
+  bound, i.e. "we must still be early").
+
+**`bootstrap_retype_frames`'s own gate check, re-examined against this**: its panic message
+(`"Expected bootstrap stages not reached. Expected: %p, Actual: %p"`) is an exact match for
+`enforce_after`'s message, not `enforce_before`'s. It checks only that a minimum stage has been
+reached — there is **no corresponding `enforce_before` check anywhere in this function** requiring
+that boot is still *before* some later stage. Combined with the confirmed one-way ratchet, this
+means: once the relevant stage is reached during boot, this function's only protection is
+satisfied permanently, for the rest of the device's uptime. Nothing inside this function itself
+ever re-closes the gate.
+
+**What this means, stated carefully**: *if* this function is genuinely reachable through SPTM's
+external dispatch mechanism after boot completes (the still-unconfirmed part from the previous
+entry — its caller has the exact register-block/trampoline shape of a dispatch entry, but that is
+not yet proven to still be a *live, registered* entry point after boot), then any caller able to
+reach that dispatch entry could retype a physical frame's ownership **without** the exclusive
+frame lock, the metadata preserve/clear policy, or the Dekker-locked TLB invalidation that the
+real `sptm_retype()` enforces for every other path in the system — all of which were carefully
+verified correct earlier this session specifically because they matter for security. That
+combination (skippable locking, skippable TLB invalidation, permanently-satisfied gate) is
+exactly the shape of a real page-ownership-confusion or stale-translation bug if the reachability
+question resolves the way the trampoline evidence suggests.
+
+**What's still needed before this is a confirmed finding, stated precisely**: direct proof that
+this function's dispatch entry (or the chain leading to it) remains *registered and reachable* in
+the live dispatch table after the bootstrap-retype stage is reached — not just that its calling
+convention resembles a dispatch trampoline. The next concrete step is to find where SPTM's
+dispatch table itself is populated and check whether this specific entry is removed, disabled, or
+left permanently live once bootstrap finishes.
