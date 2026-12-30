@@ -2020,3 +2020,25 @@ decrement happens, not after. No bug found. A related helper was also discovered
 `FUN_fffffff0270fee20`, specifically used for one page-type exception (frame type `0x17`) — not
 yet reviewed itself and flagged as a natural next step, since it was deliberately skipped by this
 function to go a different path and hasn't been checked for the same invariants.
+
+---
+
+## 2026-12-30 (closed: reviewed the type-0x17 exception path for page-table refcounting — symmetric, correctly bounds-checked, no bug)
+
+Reviewed `FUN_fffffff0270fee20`, the helper `sptm_drop_table_refcnts` hands off to for one
+specific page-table frame type (`0x17`), flagged as a follow-up in the previous entry. This one
+function actually handles *both* directions — adding a reference and dropping one — selected by
+a parameter, rather than being a drop-only counterpart.
+
+Confirmed it's correctly symmetric: the increment side checks each counter against an explicit
+upper bound before allowing growth (panicking with the same `"refcnt overflow"` message used
+elsewhere), and the decrement side checks each counter isn't already zero before subtracting
+(panicking with `"refcnt underflow"`). Both the parent and child reference counts are touched
+together in the same call, so a reference can't be added or dropped on one side of the
+parent-child relationship without being correctly mirrored on the other — exactly what's needed
+to keep the two sides from drifting out of sync over time. No bug found.
+
+This closes the page-table reference-counting investigation opened a couple of entries ago: both
+the normal path (`sptm_drop_table_refcnts` itself) and its one special-case exception path have
+now been directly reviewed, and both correctly guard against the classic "table freed while still
+reachable" bug class that has mattered in real past jailbreaks.
