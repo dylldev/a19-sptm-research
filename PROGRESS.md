@@ -3534,3 +3534,36 @@ strong candidate for being the real implementation behind the still-unreviewed
 `SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE` — not confirmed, since `TAG_PAPT_MULTIPAGE`'s own
 dispatch entry hasn't been checked yet, but flagged as a specific, checkable hypothesis for the
 next pass rather than a guess left unstated.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE / SPTM_UNTAG_PAPT_MULTIPAGE: real "xnu-taggable" bulk tagging engine confirmed, UNTAG has a null dispatch slot like GUEST_EXIT, no bug)
+
+Reviewed `SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE`'s real handler (`FUN_fffffff0271154d4`, a thin
+wrapper panicking on a non-zero return code from the real engine `FUN_fffffff027114cc8`). Unlike
+several of today's earlier finds, **this one's real content does match its name well** — its own
+panic strings literally say "is not xnu-taggable" and "SPTM_UPDATE_DEFER_TLBI passed for untag
+operation?!", confirming this is the real bulk page-tagging mechanism SPTM uses to mark pages as
+owned by XNU (the kernel).
+
+Confirmed:
+- A bounded batch (1–64 pages) within validated DRAM address bounds.
+- Per-page: frame-type-class validation, a clean double-tag guard (panics if the page's
+  type-specific tracking fields are already non-zero), ownership-class checks that differ
+  correctly between the tag and untag direction, and a reference-count overflow check before
+  incrementing.
+- A sanity check against the lower-level page-mapping-update primitive's own contract: panics
+  ("Unexpected return value...") if that primitive doesn't return its one expected success code.
+- Correct batched TLB invalidation (DSB→invalidate→DSB+ISB) after all per-page updates, with an
+  explicit, honest cross-check that the "defer TLB invalidation" flag is never combined with the
+  untag direction — panicking if it is, rather than silently allowing a dangerous combination.
+- Correct reference-count release (with an underflow check: "refcnt underflow") and read-write
+  guard release on every tracked frame on every exit path.
+
+**Checked `SPTM_UNTAG_PAPT_MULTIPAGE`'s own real dispatch entry: it is also null**, the same
+"named operation, no separately dispatchable handler" pattern already confirmed for `GUEST_EXIT`
+and `IOFILTER_PROTECTED_WRITE`. The untag direction of this same shared engine exists in the
+binary and is correctly implemented, but is evidently reachable only through some other internal
+call path, not the public dispatch table.
+
+No bug found in either operation.
