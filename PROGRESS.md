@@ -3004,3 +3004,30 @@ pattern already seen once before this project (`bootstrap_retype_frames`).
 
 No bug found in the VM-exit logic reviewed: reference counting, VMID validation, and hardware
 register teardown are all consistent and fail-closed.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_GUEST_STAGE2_TLBOP: nested-virtualization TLB invalidation with correct double-set guards and overflow checks, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_GUEST_STAGE2_TLBOP` (`FUN_fffffff027115518`) — the
+operation that invalidates stage-2 (guest-physical-to-host-physical) translation cache entries for
+a virtual machine, including support for Apple's nested-virtualization control-register
+mechanism ("VNCR").
+
+Confirmed careful, correctly-ordered handling throughout:
+- Requires interrupts already fully disabled on entry (consistent with every synchronization-
+  sensitive SPTM operation reviewed this session), and requires the target address be within the
+  valid DRAM range.
+- When nested-virtualization register redirection is active for this guest, validates the two
+  related physical addresses are page-aligned and genuinely belong to the expected frame type
+  before using them, and **refuses to proceed if either of the two relevant per-CPU tracking
+  slots is already set** ("per-cpu last_vncr_paddr already set") — a double-use guard preventing
+  one CPU's nested-virtualization state from silently overwriting another's.
+- Reference counts on both addresses are incremented only after that validation, with an explicit
+  overflow check before the increment is allowed to happen.
+- Performs the actual TLB invalidation with the correct VMID context, followed by the correct
+  barrier/instruction-synchronization sequence only when a specific hardware condition calls for
+  it, and cleanly clears its own per-CPU tracking state afterward.
+
+No bug found — this extends the pattern already established this session (strict validation,
+double-use guards, and fail-closed reference counting) to the nested-virtualization TLB path.
