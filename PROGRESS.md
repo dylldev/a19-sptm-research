@@ -1380,3 +1380,25 @@ likely a rarer, more special-cased operation), `GET_INFO`, and `REVOKE_SAPT_MULT
 clean the core map/unmap/context-bind paths have turned out, `PREPARE_FW_UNMAP_*` — the one path
 that's structurally different from the rest — is the better next candidate than continuing to
 re-check already-solid code.
+
+---
+
+## 2026-12-30 (flagged but unresolved: PREPARE_FW_UNMAP_BEGIN can be fully skipped by a global flag bit)
+
+While reviewing `PREPARE_FW_UNMAP_BEGIN` (`FUN_fffffff0270c9dec`), found that its entire body —
+every validation, every state transition — is conditional on `DAT_fffffff0270ac319 & 1`: if that
+bit is set, the function does none of its checks and simply returns success immediately. This is
+the same flag byte seen gating a handful of other address-reservation/compatibility checks
+elsewhere in SPTM (DART mapping, UNMAP_CONTINUE, REMOVE_CTX_ID), which is consistent with it
+being a chip/SoC-capability flag set once at boot (as with the `ae278`/`ae280` tables checked and
+confirmed read-only two entries ago), not something a calling domain can influence. Tried to
+confirm the same way — checking all 10 xrefs to this byte for a write — but the candidate most
+likely to be the writer sits inside a very large function (likely `INIT_STATE` or
+`DESTROY_STATE`, UAT's lifecycle handlers) that didn't decompile cleanly through the available
+tooling in one call. Rather than force it through a much larger effort for a single byte, this is
+logged honestly as **unresolved**: the flag's behavior when set is architecturally plausible and
+consistent with every other such flag checked this session (all confirmed to have zero runtime
+writers), but this specific one has not been directly confirmed the same way. Worth settling in a
+future session, since "does a boot-time-only hardware-capability flag ever get set from reachable
+code" is exactly the kind of question this project should answer definitively rather than assume
+by pattern-matching to other flags.
