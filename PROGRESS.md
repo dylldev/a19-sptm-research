@@ -1852,3 +1852,29 @@ logging/diagnostics purposes rather than as a dispatch-level caller identity. Wh
 code is short for specifically (which exact peripheral) is still not identified — flagged
 honestly as unknown rather than guessed — but its *category* (a DART instance name, not a
 dispatch-domain name) is now reasonably well supported by direct code context.
+
+---
+
+## 2026-12-30 (RESOLVED via raw instructions: the entitlement key-ordering check is fully correct — no bug)
+
+Went back to the narrow open question from two entries ago (whether a key that's a proper prefix
+of the next key is correctly rejected as out-of-canonical-order) and settled it properly this
+time, by reading the actual ARM64 instructions for `FUN_fffffff017075e58` instead of relying on
+decompiled pseudocode, which had obscured one small but decisive branch.
+
+**The real sequence, traced instruction by instruction**: after the byte comparator returns 0
+(meaning the two keys match over their shared, clamped-to-shorter length), the code does a
+*second*, separate comparison of the two keys' actual lengths:
+- If the lengths are equal too → genuine duplicate key → rejected (error code 4).
+- If the previous key is strictly *shorter* than the current one → this is correct canonical
+  order (a string must sort before any longer string it's a prefix of) → accepted, loop
+  continues.
+- If the previous key is *longer* → backwards order → rejected as out-of-order (error `0xd0`).
+
+This is exactly the correct canonical-CBOR tie-break rule, fully implemented. The earlier
+uncertainty came from reading only the decompiler's simplified pseudocode, which didn't make this
+length-comparison branch visible clearly enough to be sure of it one way or the other — reading
+the raw instructions directly removed that ambiguity entirely. **No bug.** This closes the last
+open thread from the entitlement-validation investigation; every structural check examined in
+that subsystem (type-tag matching, fail-closed defaults, duplicate/ordering rejection) has now
+been confirmed correct by direct evidence, not inference.
