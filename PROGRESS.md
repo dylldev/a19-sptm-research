@@ -4909,3 +4909,24 @@ transition table, and the exact domain/table/endpoint permission-bitmap semantic
 been independently mapped out. This dispatch engine is now a strong candidate for deeper,
 continued review, since it sits at the exact boundary this research project cares about most —
 the real mechanism by which SPTM and TXM hand control to one another.
+
+---
+
+## 2026-12-30 (checked the dispatch engine's permission-bitmap check for a caller-controlled bypass; the "caller domain" value comes from the authoritative state-transition table, not raw attacker input — sound as far as traced, no bug)
+
+Went one level deeper on the dispatch engine's per-call permission check (`plVar9[1] >> (caller
+domain) & 1`) to check for an obvious bypass: could an attacker supply a `caller domain` value
+that happens to have a permission bit set for a target endpoint they shouldn't be allowed to
+reach? Traced the exact order of operations: the "current domain" byte used in that check is
+overwritten from the **resolved transition-table entry's own declared field**
+(`pbVar5[0x10]`, selected by the current state + event type) immediately before the permission
+check runs — not read from any value the caller supplies directly. The caller does control the
+*target* (domain/table/endpoint) being requested via the dispatch call's own metadata argument,
+but the *identity* used to authorize that request comes from the authoritative, build-time state
+machine's own table, not from attacker-influenced input. As far as this trace goes, that closes
+off the most obvious kind of confused-deputy bypass for this mechanism. This does not clear the
+rest of the dispatch engine (the state-transition table's full contents are still unmapped), but
+this specific sub-question is answered: no bug found here.
+
+Moving to a completely fresh, previously entirely unreviewed SPTM function next, to keep
+breadth alongside this depth: `SPTM_FUNCTIONID_MAP_PAGE`.
