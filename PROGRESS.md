@@ -2551,3 +2551,25 @@ allowed to leave this state through SPTM's generic retype machinery — it must 
 dedicated, type-specific teardown path elsewhere that this trap exists to catch any accidental
 bypass of. This is a deliberate defensive design (forcing exactly one correct cleanup route rather
 than letting a generic path accidentally skip type-specific bookkeeping), not a gap. No bug.
+
+---
+
+## 2026-12-30 (reviewed xnu_rozone_retype_out: directly confirms the write_exec_refcnt field identity from an earlier entry, plus a separate read-refcnt drain requirement, no bug)
+
+Reviewed `xnu_rozone_retype_out` (`FUN_fffffff0270fd028`), covering XNU's "read-only zone"
+allocator frames — the kernel allocator used to make security-critical kernel data structures
+immutable after setup, a real and meaningful kernel-hardening mechanism in its own right.
+
+This handler's own panic message is unusually specific and directly useful: instead of the
+generic debug-format strings seen in most other handlers, it says exactly
+`"Unexpected write/exec refcount found while retyping an XNU_ROZONE frame"` when the same offset
+checked in `xnu_exec_retype_out` and `sk_types_retype_out` is nonzero. **This is a direct,
+unambiguous confirmation from the binary's own text, not inference, that this field really is
+`write_exec_refcnt`** — strengthening the conclusion from a few entries back that this counter is
+correctly checked everywhere it needs to be before a frame leaves a protected state.
+
+It also requires a second, separate counter (`read_refcnt`) be zero — meaning a read-only-zone
+frame can't be retyped away while *any* outstanding read-only reference exists either, not just
+write/exec ones. Comprehensive, fail-closed coverage for both reference kinds.
+
+No bug found.
