@@ -1272,3 +1272,30 @@ per-domain config; GPU/UAT mapping additionally re-validates against the "reserv
 range used elsewhere. No bug found in this specific mechanism after a thorough, multi-session
 review — a clean, well-reasoned negative result backed by exhaustive xref checking, not a
 guess.
+
+---
+
+## 2026-12-30 (Oh no, I spilled the coffee — correction: the function reviewed as MAP_BEGIN was actually MAP_CONTINUE)
+
+Caught a real attribution mistake from two entries ago. I resolved the dispatch table entry
+boundaries wrong: the 24-byte `[handler, pad, name]` entries actually pack so that
+`FUN_fffffff0270c9f9c` (the function fully reviewed and logged as `MAP_BEGIN`) is really the
+handler for **`MAP_CONTINUE`**, and the real `MAP_BEGIN` handler is a separate, much smaller
+function, `FUN_fffffff0270caa60`. Re-decompiled it to confirm: it resolves a *different* object
+type-tag (type `2`, vs. type `3` for the function previously examined), validates page
+alignment and the physical-address range, marks the destination page's type, checks the segment
+count won't overflow the state object, and copies the caller's input segments in — exactly the
+shape a "begin" call should have (set up state once), consistent with the state-machine states
+`1`/`2`/`3` found earlier: `MAP_BEGIN` almost certainly creates the object in state `1`, and the
+function previously reviewed (really `MAP_CONTINUE`) is what walks the segments and does the
+actual per-page permission/mapping work across one or more calls, taking the state from `1` to
+`3`.
+
+**None of the substantive technical conclusions from the earlier entries change** — the shared
+permission-table finding, the state-machine guard, the overflow checks, and the architectural
+link between UAT and DMA/IOMMU domains were all found inside the function now correctly
+identified as `MAP_CONTINUE`, and remain accurate descriptions of that function's real behavior.
+Only its name was wrong. Logging the correction plainly rather than leaving the earlier entries
+mislabeled. `MAP_BEGIN` itself (`FUN_fffffff0270caa60`) has not yet been fully reviewed beyond
+this initial read — a reasonable next small task, though lower priority than before since its
+purpose now looks like simple, bounded-input state setup rather than the core per-page logic.
