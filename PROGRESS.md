@@ -151,3 +151,34 @@ whether this is boot-time SPTM setup or an exception/panic path).
 kernelcache under the session scratchpad (ephemeral — re-extract with the `pyimg4` method
 above if it's gone). Not committed to this repo (12 GB IPSW, 78 MB raw kernelcache — too large
 and arguably shouldn't be redistributed here anyway; keep it local).
+
+---
+
+## 2026-12-30 (BREAKTHROUGH: found the actual SPTM/TXM binaries)
+
+**Correction to everything above:** SPTM and TXM are NOT inside the kernelcache at all — they
+are separate firmware images, shipped alongside the kernel in the IPSW's `Firmware/` folder.
+That's why no SPTM/TXM symbols, strings, or bundle IDs showed up anywhere in the kernelcache
+(confirmed zero hits across all 569 real kext bundle identifiers in `__PRELINK_INFO`).
+
+**Files found in `Firmware/` inside `iPhone18,3_27.2_24B119_Restore.ipsw`:**
+- `sptm.t8150.release.im4p` (211 KB) — fourcc `sptm`, only a release build exists for this
+  device, no separate research variant was present.
+- `txm.iphoneos.release.im4p` (219 KB) — fourcc `trxm`
+- `txm.iphoneos.research.im4p` (219 KB) — fourcc `trxm` (same size as release; not yet
+  confirmed whether it's byte-identical or just coincidentally the same size)
+
+**Decompressed (same `pyimg4` method as the kernelcache):**
+- SPTM: 1,327,136 bytes, valid Mach-O (`cffaedfe`)
+- TXM (both variants): 557,088 bytes, valid Mach-O
+
+**This is the actual target.** Everything before this point (kernelcache boot-path tracing,
+panic-handler dead end) was exploring the wrong binary. SPTM/TXM's own code — the actual
+monitor that enforces the page-table protections we're trying to bypass — lives in these
+files, not in the kernel image.
+
+**Next step:** open `sptm.t8150.release.decompressed` for real analysis — check its own
+segments/exports (likely much more informative given its small size and narrow purpose), and
+same for both `txm` variants, including diffing release vs. research to see what's disabled/
+relaxed in the research build (research variants typically have weaker enforcement — useful
+to understand the full protection even though the user's real device runs release).
