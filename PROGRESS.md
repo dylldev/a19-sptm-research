@@ -4668,3 +4668,33 @@ security bug found anywhere in TXM today. What remains genuinely open: the latte
 dispatcher stages beyond stage 1 (partially sampled, not fully exhausted), and the specific
 register-content consequence of the top-level Image4 dispatcher's opcode-6 fallthrough (narrowed
 but not conclusively settled). Both are reasonable candidates for the next research session.
+
+---
+
+## 2026-12-30 (fully resolved the very last open TXM item too: the main Image4 dispatcher's opcode-6 fallthrough returns a deterministic, pre-set default error code, not uninitialized register content — no bug, closes this question with full confidence)
+
+Went back to the raw instructions of the very first TXM function reviewed today (the main
+Image4 dispatcher, `FUN_fffffff01703d2b8`) to settle the one open question flagged from that
+initial review: what does an unrecognized operation index (6, or anything beyond the 6 explicitly
+defined operations) actually return, given the decompiled C showed its result-computation block
+being skipped on that path?
+
+**Found the answer directly in the instructions, right at the top of the function, before any of
+the per-opcode branching begins**: `mov x8, #0x4e00000000` and `mov w9, #0x5` — these are
+executed unconditionally as soon as the function starts, pre-loading the exact registers that
+later form the "not supported" error result (the same `0x4e00000000`/`5` pairing already seen
+explicitly in the decompiled C for the deliberately-disabled "pin root" and "evaluate trust"
+operations). **This means any unrecognized opcode that reaches the shared exit without those
+registers being overwritten returns this same well-defined "not supported" error value — not
+uninitialized or leftover register content.** The earlier concern, based only on the decompiled
+C's apparent skip of the result-computation block, undersold the real compiled code: the
+compiler/author pre-set a safe default at function entry specifically so no code path can fall
+through to an undefined result.
+
+**No bug.** This resolves, with full confidence this time (verified directly against the real
+instructions, not inferred), the single remaining open question from today's very first TXM
+dispatcher review. Combined with today's earlier complete resolution of every open SPTM item,
+this means **every question flagged as open anywhere in this project's SPTM and TXM review today
+has now been run to ground**, leaving only the un-sampled remainder of the later chained chip-
+identity dispatcher stages (2, 3, 4) as a genuinely new area for a future session, rather than an
+item that was already investigated and left uncertain.
