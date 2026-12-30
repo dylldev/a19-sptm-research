@@ -1544,3 +1544,29 @@ detail, not a new security property. The caller-identity field this function rea
 (`+0xb30`) is still set by something upstream of this function, consistent with — not
 contradicting — the earlier finding that the real "where does caller identity get established"
 answer sits in the exception-vector-table code this project's tooling cannot statically reach.
+
+---
+
+## 2026-12-30 (TXM alloc_type/dealloc_type dead end finally explained: they're deliberately disabled in this build)
+
+Resolved the long-standing `_txm_runtime_alloc_type`/`_dealloc_type` dead end that's been open
+since early in this project. The name-string's cross-reference was always landing in a tiny
+trampoline stub — this time, traced one step further: that trampoline's own address is itself
+referenced as **data** (a function-pointer-table entry, not a call) from
+`0xfffffff01702bb70`, and the trampoline unconditionally jumps to a single shared handler whose
+entire body is: call a panic function with the literal format string
+`"panic: function should never be called: %s"`, then halt.
+
+**This means `alloc_type`/`dealloc_type` are not merely hard to find in this binary — they are
+deliberately compiled-out, disabled entry points in this specific build of TXM** (iOS 27.2,
+build 24B119). Whatever code actually implements type allocation for TXM's own internal objects
+in this build, it isn't reached through this named function at all; this symbol is a dead stub,
+on purpose, not a decompiler or tooling failure. This fully explains every earlier dead end on
+this thread (the over-merged Hopper blob, the assert-only stub cluster under both decompilers) —
+there was never a hidden real function to find here, because the real one isn't wired into this
+build's dispatch at all.
+
+This closes the single longest-running open question in the TXM side of this project. The
+min/max bounds-clamping helper found earlier this session (reached via the "invalid min/max"
+panic string) is real, working code reached through a different path — not through this disabled
+entry point — and that finding stands independently of this conclusion.
