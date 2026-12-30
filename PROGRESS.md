@@ -3968,3 +3968,20 @@ assignment to that specific register along this exact path, which was not comple
 honestly as a real, instruction-confirmed code-path oddity (operation index 6's real handler is
 resolved but never invoked by this dispatcher) with its precise consequence left open rather than
 asserted as exploitable or asserted as harmless.
+
+---
+
+## 2026-12-30 (reviewed TXM's reachable operation 0: "set release type", correct cleanup on both success and failure, no bug)
+
+Reviewed the real handler for TXM's Image4 dispatch operation 0 (`FUN_fffffff017068454`,
+confirmed reachable via the function table, unlike operation 5). It obtains a working context
+object, parses the caller's 64-byte input buffer (matching the exact size the dispatcher already
+validated), and calls into what its own error-logging string calls "set release type" — most
+likely configuring a system-wide Image4 release/restriction mode (the kind of setting that
+distinguishes production, development, or manufacturing trust policy).
+
+Confirmed: correct cleanup of both the parsed input object and the working context object on
+every exit path, including the failure path (which also logs a specific
+`"failed to set release type: %d"` message rather than silently swallowing the error), a bounded
+sanity check on the final result code before returning (panicking if it's outside the expected
+error-code range), and a stack-canary integrity check. No bug found.
