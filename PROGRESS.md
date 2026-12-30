@@ -3567,3 +3567,25 @@ binary and is correctly implemented, but is evidently reachable only through som
 call path, not the public dispatch table.
 
 No bug found in either operation.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_GUEST_VA_TO_IPA: bounded jump-table dispatcher confirmed safe at the index-check level, 10 per-level branch targets left honestly unresolved)
+
+Reviewed `SPTM_FUNCTIONID_GUEST_VA_TO_IPA`'s handler (`FUN_fffffff0271139b0`) — nested-virtualization
+guest virtual-address-to-intermediate-physical-address translation. Confirmed the operation's
+selector index is strictly bounds-checked (panics if 10 or greater) with a redundant defensive
+clamp to 0 immediately after, before being used to index a 10-entry jump table that dispatches to
+one of 10 small per-level-specific code blocks.
+
+Ghidra's decompiler failed to resolve the indirect jump ("Could not execute MULTIEQUAL", "Treating
+indirect jump as call"), and a direct attempt to compute the real branch-target addresses from the
+raw jump-table bytes produced inconsistent results (the computed addresses landed back inside the
+table's own data rather than real instructions), meaning the correct base-address computation for
+this specific jump table was not established in this pass. Rather than guess, this is logged
+honestly as unresolved: **the actual content of the 10 per-level branch targets was not reviewed**.
+What was confirmed and is safe: the selector value that picks among them is strictly bounds-checked
+before use, so an out-of-range input cannot by itself cause an out-of-bounds jump. The content of
+each individual branch (very likely small, level-specific constant/shift selection, given how
+close together the 10 targets are packed) remains an open item for a future pass with proper
+jump-table base resolution.
