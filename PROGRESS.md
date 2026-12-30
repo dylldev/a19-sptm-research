@@ -4385,3 +4385,19 @@ duplicate-structured code here rather than re-deriving the same conclusion repea
 diff between the stages (to spot any place they *do* differ) is the more efficient way to finish
 this specific thread, and is logged as the next concrete step rather than continuing to read
 near-identical code top-to-bottom.
+
+---
+
+## 2026-12-30 (correction: a direct diff shows the two stages are not duplicates — stage 1 is the outer entry point with extra named-index cases, stage 2 is its real fallthrough continuation, confirming the chain hypothesis precisely)
+
+Ran a direct line-by-line diff between the two large functions instead of continuing to read them
+in parallel, which resolves the previous entry's open question cleanly. **They are not
+duplicates.** The first stage (`FUN_fffffff017069a2c`) has extra, additional named-index cases up
+front — indices 0, 1, 2, 3, 0x13, 0x17, and 0x27, mapping to `chip-epoch`, `board-id`, `chip-id`,
+`security-domain`, `cryptex1-product-class`, and `pqc-validation-flags` — that the second stage
+doesn't have. For every other index, the first stage falls through into exactly the second
+stage's body (confirmed by the tail-call setup visible right before that fallthrough). So this
+correctly confirms the earlier "chained dispatch" hypothesis precisely, rather than leaving it as
+an open question: stage 1 is the real entry point with a few extra special cases, and stage 2 (and
+presumably 3 and 4 after it) are its genuine fallthrough continuation, not parallel duplicates.
+No bug in either stage; this closes out the structural question raised in the previous entry.
