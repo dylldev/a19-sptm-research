@@ -4098,3 +4098,16 @@ primitives, and its boot-nonce manifest-enforcement logic — no exploitable bug
 them, with two honestly-flagged open architecture questions (the real external entry gate, and
 the per-tag manifest-evaluation dispatch table) both requiring the same kind of table-mapping
 technique that worked well for SPTM earlier today. Continuing.
+
+---
+
+## 2026-12-30 (confirmed: TXM calls out to an external coreTrust implementation through a function-pointer table rather than reimplementing signature verification itself; thin wrapper correctly propagates errors, no bug)
+
+Reviewed the function wrapping the "coreTrustVerifyChain failure" log message
+(`FUN_fffffff017072d58`). It's a thin, 4-instruction-equivalent wrapper that invokes CoreTrust
+chain verification through a function pointer resolved from a context/vtable structure (passed
+implicitly through a register at function entry, consistent with TXM's runtime-services calling
+convention rather than reimplementing certificate-chain verification logic inside TXM itself —
+architecturally sensible, since CoreTrust is a shared, separately-audited component used
+elsewhere on the platform too). Logs the specific error code on failure and correctly returns the
+real result either way; no bug.
