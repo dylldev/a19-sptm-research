@@ -2980,3 +2980,27 @@ around actual root-switch events, if time allows.
 
 No security issue found in what was reviewed: the per-CPU registration itself is correctly bounded
 (max 6 CPUs) and idempotent (never re-registers or double-allocates a slot for the same CPU ID).
+
+---
+
+## 2026-12-30 (resolved GUEST_DISPATCH/GUEST_EXIT naming puzzle: GUEST_EXIT has a null dispatch handler; the real exit-guest logic lives inside GUEST_DISPATCH)
+
+Reviewed the handler for `SPTM_FUNCTIONID_GUEST_DISPATCH` (`FUN_fffffff027114108`). Its actual
+behavior is clearly "leave hypervisor guest mode": it validates the current VM's stage-2
+translation-table state against the live hardware VMID register, releases/decrements reference
+counts on the VM's tracking structures under the same per-frame read-write-guard discipline seen
+throughout this session, clears the hardware guest-mode registers (`vttbr_el2`, and sets the
+"trap general exceptions" bit in `hcr_el2`), and correctly checks for and panics on reference-
+count underflow.
+
+This looked at first like a naming mismatch with the separate `SPTM_FUNCTIONID_GUEST_EXIT`
+operation, so I checked that operation's own real dispatch-table entry directly. **It has a null
+handler pointer (0x0)** — `GUEST_EXIT` is not wired up as its own externally-callable operation at
+all. This resolves the puzzle cleanly: the real "exit a guest VM" logic lives entirely inside the
+single `GUEST_DISPATCH` handler (which, from its structure, likely handles both entering and
+exiting guest mode as one combined operation, branching internally), and `GUEST_EXIT`'s own
+dispatch slot is simply unused — the same "named operation with no separate registered handler"
+pattern already seen once before this project (`bootstrap_retype_frames`).
+
+No bug found in the VM-exit logic reviewed: reference counting, VMID validation, and hardware
+register teardown are all consistent and fail-closed.
