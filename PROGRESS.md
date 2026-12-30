@@ -3765,3 +3765,20 @@ original master list compiled across this project's sessions.** Several turned o
 dispatch slots (operations folded into another handler or not exposed through the main table at
 all), and several others turned out to be real code whose dispatch name did not match its actual
 behavior — all now corrected with direct evidence rather than left as assumptions.
+
+---
+
+## 2026-12-30 (major structural discovery: a raw walk of the dispatch table found 5 callable operations with NO name string at all — invisible to every search-by-name method used so far)
+
+Rather than keep discovering operations one name-string at a time, read the dispatch table
+directly as a raw array of 24-byte entries (flags/name-pointer/handler-pointer) from its real
+start (`0xfffffff027022368`, confirmed by checking the region just before it, which turned out to
+hold unrelated module-name strings like "SPTM-rx"/"BootKC-rx"/"TXM-rx", not dispatch entries) out
+to its end (confirmed by a run of all-zero bytes starting right after the last known entry).
+
+**This surfaced 5 table slots with a null name pointer but a real, non-null handler address** —
+meaning these are genuinely callable SPTM operations that were never given a
+`SPTM_FUNCTIONID_*` name string anywhere in the binary, and so could never have been found by any
+of this project's string-search-based discovery methods, however careful. Their handler
+addresses: `0xfffffff0271158b8`, `0xfffffff0270d655c`, `0xfffffff027115474`,
+`0xfffffff027111a70`, and `0xfffffff0270cee1c`. Reviewing each now.
