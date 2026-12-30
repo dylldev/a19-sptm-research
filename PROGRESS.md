@@ -3175,3 +3175,35 @@ revisiting together with the exception-vector-table question if time allows.
 
 No bug found in what this function itself does: strict CPU-ID validation against the bounded,
 already-reviewed registration table, with a clean panic for an unrecognized CPU.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_MAP_PAGE: the core leaf-page mapping primitive, defense-in-depth throughout, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_MAP_PAGE` (`FUN_fffffff02710d184`) — the fundamental
+operation that creates a single new page-table mapping. This is one of the most security-relevant
+functions in the whole system (it's the primitive everything else ultimately builds on to make a
+piece of memory accessible at a given virtual address), and it shows real defense-in-depth:
+
+- The requested page-table level is validated against the specific root table's own actual
+  hierarchy depth before anything else (rejecting an out-of-range level outright).
+- The target physical address must be page-aligned, within the valid DRAM range, and must not set
+  any of a specific set of reserved/unexpected bits.
+- **A special hardcoded whitelist specifically for the shared "commpage" region** (a region of
+  memory every process maps identically, for fast common kernel-to-userspace data) — the function
+  specifically detects this page-table-type case and validates the requested virtual address
+  against a dedicated commpage-bounds table before allowing the mapping, separate from ordinary
+  address validation.
+- **Parent/child frame-type compatibility is checked using the same type-pair bitmask table seen
+  governing retype transitions earlier this session** — a page table of one type cannot have a
+  child of just any other type; the relationship must be explicitly marked allowed.
+- **If the target slot in the page table is already occupied, the function cleanly rejects the
+  mapping with an ordinary error code rather than silently overwriting it or treating it as a
+  fatal violation** — correctly distinguishing "this is a legitimate race or caller mistake" from
+  "this is a security invariant violation."
+- Two separate reference counters (one for ordinary mappings, one for "nested" table mappings)
+  are each tracked and overflow-checked independently depending on the frame's class, and every
+  success and failure path correctly releases every reference-counted structure touched.
+
+No bug found. Combined with the `UNMAP_REGION` review from earlier today, both halves of the core
+mapping primitive — create and remove — have now been reviewed with no issues found in either.
