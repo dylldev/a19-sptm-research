@@ -1529,3 +1529,18 @@ left in this specific subsystem; everything else about it discovered this sessio
 central shared permission table, the write-once bind/unbind model, the correct
 unmap-then-invalidate ordering, the symmetric object lifecycle — has been independently confirmed
 with real decompiled logic, not inference from naming.
+
+---
+
+## 2026-12-30 (minor: the SPTM dispatch handler's real name is validate_dispatch_endpoint_id)
+
+Found a leftover diagnostic-label string, `validate_dispatch_endpoint_id`, and traced it — it
+resolves to the exact same dispatch handler (`FUN_fffffff027103ba4`) already fully mapped earlier
+this session, just giving it its real name rather than closing any new question. One small new
+detail from re-reading it with this context: it writes a per-domain "dispatch ID" value into the
+caller's per-CPU state (`+0xb08`, the same field UAT code calls "Dispatch ID" elsewhere) sourced
+from a table indexed by the *target* domain, before the permission check runs — more bookkeeping
+detail, not a new security property. The caller-identity field this function reads
+(`+0xb30`) is still set by something upstream of this function, consistent with — not
+contradicting — the earlier finding that the real "where does caller identity get established"
+answer sits in the exception-vector-table code this project's tooling cannot statically reach.
