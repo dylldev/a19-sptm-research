@@ -2346,3 +2346,40 @@ about this domain at all.
 No bug found in the handler itself (same discipline as the other `_retype_out` functions: checks
 the type class, checks no outstanding privileged reference, then clears the right bit). This closes
 the naming question left open since the domain-registry discovery.
+
+---
+
+## 2026-12-30 (reviewed the write_exec_refcnt check in xnu_exec_retype_out — the core kernel-code W^X gate; confirmed fail-closed, increment side still open)
+
+Reviewed `xnu_exec_retype_out` (`FUN_fffffff0270fd57c`), the handler that runs whenever a frame
+is being retyped away from "XNU executable kernel code" status. This is arguably the single most
+directly relevant check in the entire project to date, since it's exactly the boundary that would
+need to fail for a kernel-code-patching primitive to work.
+
+**The check itself is tiny and absolute**: before a frame can stop being treated as protected
+kernel code, this function requires a counter called `write_exec_refcnt` to be exactly zero —
+panicking immediately otherwise. In plain terms: nothing is allowed to simultaneously treat a page
+as "this is protected kernel code" and "something still holds a writable handle to it." That is
+precisely the double-mapping pattern real kernel-patching exploits rely on, and this is the gate
+meant to block it.
+
+Checked the same exact check across the other type-specific handlers reviewed this session
+(`sk_types_retype_out`, and the shared check pattern visible in the handler family) — **all of
+them enforce this identically and fail closed** (panic, not silent rejection) when the reference
+count isn't zero. This is a consistent, correctly-defensive pattern repeated across every handler
+that checked it.
+
+**What's still open, precisely scoped**: this only confirms the *release* side is safe — you can't
+retype away from exec status while a writable reference exists. It does not yet confirm the
+*other* direction: that `write_exec_refcnt` itself can never be incremented incorrectly, leaked
+(incremented without a matching guaranteed decrement), or raced in a way that makes it read zero
+when it shouldn't. Searched for a dedicated "make this writable" function by name and didn't find
+one with an obvious label (no `xnu_exec_retype_in` string exists, unlike several other types that
+do have named `_retype_in` handlers) — meaning the increment most likely happens inside the
+generic `sptm_retype()` core function (already reviewed earlier this session) as part of its
+per-type-pair metadata preserve/clear step, not in its own dedicated handler. That step was
+reviewed at a high level before but not yet traced field-by-field for this specific counter.
+
+**Next concrete step**: trace `sptm_retype()`'s per-type-pair FTE-metadata bitmask logic
+specifically for wherever it sets or clears the `write_exec_refcnt` field, to confirm the
+increment side has the same rigor as the release side just confirmed here.
