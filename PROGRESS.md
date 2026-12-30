@@ -4930,3 +4930,25 @@ this specific sub-question is answered: no bug found here.
 
 Moving to a completely fresh, previously entirely unreviewed SPTM function next, to keep
 breadth alongside this depth: `SPTM_FUNCTIONID_MAP_PAGE`.
+
+---
+
+## 2026-12-30 (began reviewing SPTM_FUNCTIONID_MAP_PAGE's real handler; confirmed a real commpage-region guardrail, large function not yet fully audited — logged honestly as in-progress)
+
+Confirmed `MAP_PAGE`'s real handler via the dispatch-table-triple method: `FUN_fffffff02710d184`.
+Like `RETYPE`, this is a large, dense function (~10,000 characters decompiled). Initial pass
+confirms the same opening discipline already seen throughout SPTM (root page-table type-class
+check, level/attr-index bounds check, reserved-bit checks on the new mapping's flags, address
+alignment check against the root's granule size) and a genuine, specific guardrail worth noting:
+when mapping into a page-table-entry type associated with the shared "commpage" region, the
+function computes the allowed address range for that region (using different bounds depending on
+whether large-page/hugepage mode is active for this root) and explicitly panics
+(`"commpage_region_start/commpage_region_size"` error) if the requested virtual address falls
+outside that specific allowed window — preventing a commpage-type mapping from being placed
+somewhere it has no business being, or a non-commpage region from overlapping the commpage
+window.
+
+This function is long enough that a single pass does not meet this project's "no bug found" bar;
+logging the real guardrail found so far and marking the remainder (page-table entry reference-
+counting and the leaf-insertion logic past this point) as not yet audited, to keep research
+moving rather than rushing a conclusion on a function this size and this security-relevant.
