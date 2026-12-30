@@ -723,3 +723,65 @@ same timeout.
    should go through Ghidra once it's live, since Hopper's decompiler has now shown two distinct
    failure modes on this binary (over-splitting real logic into tiny stubs, and over-merging
    unrelated logic into single giant blocks) that no amount of retrying fixes.
+
+---
+
+## 2026-12-30 (BREAKTHROUGH: Ghidra working via CLI, bypassing the stuck session — found the real page-permission bootstrap mechanism)
+
+**Root cause found and fixed.** The Ghidra install I'd pointed `GHIDRA_INSTALL_DIR` at
+(`ghidra-1214`, version 12.1.4) is one patch release too old — `rea doctor` revealed REA requires
+12.x >= 12.2. Homebrew's main `ghidra` formula already had **12.2 installed and linked** at
+`/opt/homebrew/opt/ghidra/libexec` the whole time. Re-pointed the config there and confirmed with
+`rea doctor`: `available: true`, every check green.
+
+**Bigger fix**: rather than wait on the hung Hopper MCP session to restart, used `rea`'s own CLI
+directly (`rea decompile <binary> <address> --provider ghidra`) as a fresh, independent process —
+this works completely outside the stuck session, so Ghidra-based research did not actually have
+to wait for anything from the user. This is now the working method for the rest of this project:
+`GHIDRA_INSTALL_DIR=/opt/homebrew/opt/ghidra/libexec rea decompile <path> <address> --provider
+ghidra --json`.
+
+**First result, and it's a big one.** Re-ran Ghidra on `sub_fffffff0270fc1ac`
+(`sptm_bootstrap_finalize`'s call target) — the exact function whose Hopper decompilation came
+back as nonsensical garbage earlier this session. Ghidra's output is clean, coherent C, and
+resolves the open question from several entries back ("what actually locks `__LATE_CONST` down
+after boot"):
+
+- Every physical page in DRAM has a **2-bit permission/type field packed into one large bitmap**
+  (`DAT_fffffff0270ad198`, indexed by `(address - DRAM_base) >> 16` for the byte and
+  `(address - DRAM_base) >> 13 & 6` for the bit offset within it — i.e. 4 pages share one byte,
+  2 bits each, so only 4 distinct states exist for "what can touch this page").
+- Updates to that bitmap go through the **same lock-free retry pattern** seen in the NVMe
+  function: read the byte, compute the new value, compare-and-swap, loop if another core raced
+  ahead of you. This confirms it's one shared primitive used wherever page permissions change,
+  not something reinvented per-subsystem.
+- During bootstrap finalize, SPTM walks **every page described by a handoff table from XNU**
+  (`DAT_fffffff0270ad508` count / `DAT_fffffff0270ad510` entries) and **every page in its own
+  frame-table region** (the PAPT, Physical Address-indexed Page Table — almost certainly what
+  backs the frame-type-entry array the dispatch table sits inside), looks up a permission value
+  through a function-pointer table (bounded to 0-3, "Invalid permission specified" otherwise),
+  and CASes it into the bitmap.
+- **The explicit safety check that matters most**: walking the frame-table region, if any page's
+  bitmap entry is still the "untyped" sentinel at this point, it panics:
+  `"Frame has been left untyped during bootstrap %p"`. That is SPTM's own enforcement that every
+  page it manages has been explicitly classified before the system is allowed to finish booting —
+  this is almost certainly the actual mechanism (or immediately adjacent to it) that turns
+  `__LATE_CONST`'s Mach-O-level "writable" permission into a runtime-enforced one: once this check
+  passes and a `DataSynchronizationBarrier` executes, SPTM moves to its next bootstrap stage
+  (control flow continues past what Ghidra's flow model marks as a tail call it couldn't
+  resolve), and before that point nothing has locked anything down.
+- Also confirms two names for internal structures I hadn't attached before: a **UAT global
+  instance** (checked for a non-null TTBAT pointer and a non-null "handoff region" pointer) and a
+  **SAPT** ("SAPT not bootstrapped" panic, bootstrapped right after the frame-table pass) — both
+  likely address-translation-related tables distinct from the PAPT.
+
+**Why this matters**: this directly answers the open question from the "dispatch table's memory
+protection" entry — the lockdown isn't a single "make this region read-only" instruction; it's a
+*software-enforced invariant* checked once at the end of bootstrap (every page must be typed) plus
+a *per-access* CAS-gated permission bitmap checked on every subsequent retype. A bug here would
+look like: a page that should have been typed during bootstrap but wasn't (and the panic didn't
+fire for some overlooked path), or a race in the CAS loop itself allowing two cores to both believe
+they own a retype.
+
+Moving on to use this same working Ghidra CLI path on the NVMe permission-check function pointer
+table (`PTR_FUN_fffffff02701eee8`) and the SART subsystem next.
