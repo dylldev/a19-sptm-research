@@ -3299,3 +3299,28 @@ Confirmed:
 No bug found. This completes a full pass over the entire shared-region family —
 `CONFIGURE_SHAREDREGION` (establish), `NEST_REGION` (attach to a process), `UNNEST_REGION` /
 `UNMAP_REGION` (detach/remove) — with no issues found in any of the four operations.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SLIDE_REGION: ASLR relocation updates, third confirmed user of the shared batch engine, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_SLIDE_REGION` (`FUN_fffffff027111258`) — the operation
+that applies ASLR ("slide") relocation updates to a batch of already-mapped pages, used when
+code/data needs its addresses adjusted after being randomly relocated at load time.
+
+Confirmed:
+- A bounded batch count (1 to 64 entries, matching the same bound style as other batch
+  operations), and a strict check that the whole batch's covered range fits within one page's
+  worth of description data.
+- Each batch entry either applies a direct permission update to one page, or — when it describes
+  a run of multiple consecutive pages — **delegates to the same shared generic batch engine
+  already confirmed under `UNMAP_REGION` and `UPDATE_REGION`**, this time with slide-specific
+  preflight/finalize callbacks. This is now the third confirmed caller of that one generic,
+  already-reviewed engine.
+- A specific consistency check on a page's class bit against an expected derived condition,
+  panicking on mismatch — another defense-in-depth cross-check in the same style seen throughout
+  this session.
+
+No bug found. This further reinforces how much of SPTM's memory-management surface funnels
+through the one generic, already-verified batch-processing engine, rather than each operation
+reimplementing its own (and therefore potentially inconsistent) version of the same logic.
