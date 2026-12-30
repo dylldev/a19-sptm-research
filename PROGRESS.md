@@ -268,3 +268,55 @@ address-hopping.** This isn't a "try harder in Hopper" situation; it's a tooling
 and gate-call enums already recovered in the previous log entry (UAT, NVMe, SART, hibernation,
 cputrace) — those came from plain string search, which worked fine. The dispatch mechanics and
 the actual `sptm_retype`/FTE-exclusivity logic remain unexamined pending better tooling.
+
+---
+
+## 2026-12-30 (TXM identity confirmed via embedded Info.plist)
+
+The TXM binary (`txm.iphoneos.release.decompressed`) carries its own embedded `__TEXT,__info_plist`
+section (1274 bytes) — a real Info.plist, not just loose strings. Decoded directly:
+
+```
+CFBundleDisplayName        = Code Signing Monitor Image4 Module
+CFBundleExecutable         = libimage4_TXM.a
+CFBundleIdentifier         = com.apple.security.libimage4.TXMonitor
+CFBundleName                = image4_TXM
+CFBundleShortVersionString = 7.0.0
+CFBundleVersion             = 374
+DTCompiler                  = com.apple.compilers.llvm.clang.1_0
+DTPlatformName               = iphoneos
+DTPlatformVersion            = 27.2
+DTSDKName                    = iphoneos27.2.internal
+DTXcode                      = 2700
+DTXcodeBuild                 = 27A225b
+DarwinBuilderBuild           = 23A344017
+DarwinBuilderVersion         = 14.0
+DarwinVariant                = RELEASE
+NSHumanReadableCopyright     = Copyright (c) 2017-2024 Apple Inc.
+```
+
+**Why this matters:** TXM's real job is confirmed as "Code Signing Monitor — Image4 Module." This
+ties directly to Apple's IMG4 format (the signed-manifest container used for every piece of
+firmware, including the kernelcache itself, restore ramdisks, and personalized boot images).
+TXM is the hardware-isolated component that validates IMG4 signatures/manifests on this chip.
+That means any parsing bug in how TXM validates an IMG4 manifest (nonce handling, personalization,
+tag/field parsing) would be a very high-value target, because it would be a bug in trusted,
+hardware-enforced signature verification itself — not just kernel code.
+
+Also confirmed: the binary's build year was 2024 internally (per the copyright string, "2017-2024"),
+and it's built against the internal 27.2 SDK — consistent with the user's own device firmware.
+
+**Also found (plain string search, `txm_` pattern):** the binary's real exported-looking runtime
+API names (as strings, not Mach-O export-table entries — same stripped-except-for-strings pattern
+as SPTM): `txm_runtime_log`, `txm_runtime_get_identifier_{bool,uint32,uint64,digest,cstr}`,
+`txm_runtime_alloc_type`, `txm_runtime_dealloc_type`, `txm_runtime_set_nonce`,
+`txm_runtime_roll_nonce`, `txm_runtime_copy_nonce`. The alloc_type/dealloc_type pair and the
+nonce-handling trio (set/roll/copy) are the most interesting for bug-hunting: type-confusion risk
+on alloc/dealloc, and nonce reuse/handling risk on the crypto side.
+
+**Ghidra status:** Ghidra 12.1.4 and a compatible JDK (OpenJDK 27) are already installed via
+Homebrew (`/opt/homebrew/opt/ghidra-1214/ghidra_12.1.4_PUBLIC`), but REA's Ghidra provider needs
+`GHIDRA_INSTALL_DIR` set as an environment variable on the analysis tool's own connector config
+before it starts — that can't be done from inside a tool call, only from the app's own MCP/connector
+settings, followed by a restart of that connection. This is the one real blocker right now for
+moving past Hopper's fragmented-function limitation on the SPTM `sptm_retype` dispatch logic.
