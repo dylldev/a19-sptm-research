@@ -4772,3 +4772,49 @@ differently-named SPTM function ID that does the real per-pointer authentication
 mislabeled or serves a different, narrower sub-purpose. No bug asserted either way — this is
 flagged as the clear next concrete research target, continuing from today's momentum rather than
 re-closing already-settled ground.
+
+---
+
+## 2026-12-30 (precise raw-instruction confirmation of SIGN_USER_POINTER's real logic: it is a strip-resign-compare verification pattern, not a raw "create a new signature" operation — a significant, carefully-hedged naming/semantics finding, not asserted as a bug)
+
+Used Ghidra's own per-instruction decoder directly (bypassing the decompiler entirely, since it
+had already been shown today to drop real PAC instructions from its pseudocode) to read every
+instruction of `SIGN_USER_POINTER`'s real handler (`FUN_fffffff027114bb4`) precisely. Confirmed,
+instruction by instruction:
+
+- `x9 = param_1` (the caller's pointer, saved early; the original `x0`/`param_1` register is
+  never modified anywhere in the function).
+- Depending on the validated key-selector parameter (0 or 2): either `xpacd x9` (strip a
+  data-key PAC) then `pacda x10, x2` (re-sign with the **data** key using `x2` as modifier), or
+  `xpaci x9` then `pacia x10, x2` (strip/re-sign with the **instruction** key) — real ARMv8.3
+  pointer-authentication instructions, confirmed by Ghidra's own disassembler this time (mnemonic
+  level, not guessed from bytes).
+- A system-register bit is flipped on before this and back off after (the "diversification mode"
+  toggle already seen in the decompile).
+- **The critical final step**: `cmp x0, x10` — compares the caller's **original, untouched**
+  pointer (`x0`) against the **freshly re-signed** value (`x10`). Then `csel x0, x9, x8, eq`:
+  if they match, the function returns `x9` (the stripped, plain pointer); if they don't, it
+  returns `x8`, which was just set to `-1` (an explicit error sentinel).
+
+**What this means**: `SIGN_USER_POINTER`'s real behavior is "strip any existing signature from
+the caller's pointer, recompute what a valid signature for it would be, and only succeed if the
+caller's original pointer already carried that exact valid signature" — this is, in conventional
+terms, a **verification/authentication** operation, not a "take a plain pointer and produce a
+freshly signed one" operation. This is the logical mirror of what the name "SIGN_USER_POINTER"
+would normally suggest, and sits in interesting contrast with `AUTH_USER_POINTER` (reviewed
+earlier today), which performs no PAC instruction at all and is purely a one-time boot-range
+registration.
+
+**Framed carefully, not as a bug**: the actual ARMv8.3 `PACDA`/`PACIA`/`XPACD`/`XPACI`
+instructions are not SPTM-privileged — any EL0/EL1 code can already execute them directly. What
+SPTM uniquely controls here is brief, gated access to the single diversification-mode register
+bit wrapped around the operation. Read this way, `SIGN_USER_POINTER`'s real job may be to let a
+caller prove, under SPTM's custody of that special bit, that a pointer it already holds carries a
+genuine, correctly-keyed signature — i.e., a privileged **re-validation** step — rather than to
+mint brand-new signatures on SPTM's behalf. This reading is consistent with Apple's broader
+security architecture (the kernel is otherwise not trusted to self-attest a pointer's
+provenance), but it means Apple's internal "sign" terminology does not map onto the conventional
+cryptographic meaning for this particular call, and it leaves open exactly where (if anywhere)
+SPTM is involved in producing a pointer's very first valid signature. Flagged for a future
+session to check against any public Apple documentation of SPTM/PPL terminology, and to keep
+tracing where a user pointer gets its original signature if not from this call.
