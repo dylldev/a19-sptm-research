@@ -2080,3 +2080,29 @@ Confirmed, from real code:
 No bug found in this pass. This single discovery ties together several things reviewed earlier
 this session (the lock discipline, the refcount primitives, the drop-table-refcnts rollback) into
 their real, central point of use, rather than leaving them as isolated pieces.
+
+---
+
+## 2026-12-30 (found and reviewed the generic unmap counterpart — matches the map function's discipline exactly, no bug)
+
+Found `FUN_fffffff02710dd7c`, the direct counterpart to the core mapping function found in the
+previous entry — this is SPTM's generic "remove this mapping" operation for ordinary CPU memory.
+
+It mirrors the map function's careful discipline step for step:
+- Takes the same reader/writer lock on the root table before touching anything.
+- **Before clearing each page-table entry, it checks that the entry's current value matches
+  exactly what it expects to be there** (a scrub-pattern check computed from the mapping's own
+  layout) and panics if it doesn't match. This is an important anti-confused-deputy check: it
+  stops an unmap call from silently clearing the wrong physical range if the caller's idea of
+  what's currently mapped is out of sync with reality.
+- Does the real page-table-entry clearing, then issues the proper memory and instruction
+  synchronization barriers, in the correct order, **before** calling `sptm_drop_table_refcnts`
+  (the exact function reviewed earlier this session) to release the reference this mapping held
+  on its parent table.
+- Releases the reader/writer lock with the same cascading, balance-checked pattern used by the
+  map function, including the same special handling for the one two-level root-table type.
+
+No bug found. This closes out the map/unmap pair as a matched set: both the "create a mapping"
+and "remove a mapping" operations have now been directly read and reviewed, use the same
+underlying primitives already independently verified correct, and are internally consistent with
+each other.
