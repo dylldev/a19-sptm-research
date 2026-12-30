@@ -320,3 +320,33 @@ Homebrew (`/opt/homebrew/opt/ghidra-1214/ghidra_12.1.4_PUBLIC`), but REA's Ghidr
 before it starts — that can't be done from inside a tool call, only from the app's own MCP/connector
 settings, followed by a restart of that connection. This is the one real blocker right now for
 moving past Hopper's fragmented-function limitation on the SPTM `sptm_retype` dispatch logic.
+
+---
+
+## 2026-12-30 (TXM release vs. research diff)
+
+Compared `txm.iphoneos.release.decompressed` against `txm.iphoneos.research.decompressed` byte
+for byte (same 557,088-byte size, different UUID/hash: release `664ec04c...`, research
+`3a4c60e4...`).
+
+- Only 3,981 of 557,088 bytes differ (0.7%).
+- The embedded `__info_plist` (both files) is **byte-for-byte identical**, including
+  `DarwinVariant = RELEASE` in BOTH files — even in the one named "research". So the
+  release/research distinction is NOT recorded inside the Mach-O's own metadata at all.
+- The real differences cluster in two small regions: a 16-byte block right after the load
+  commands (almost certainly just the Mach-O UUID, which Apple always varies per build output
+  even for near-identical binaries) and a shifted string-table region starting around file
+  offset ~6386, consistent with one embedded string differing in length and shifting everything
+  after it — not a logic change.
+
+**Conclusion so far:** at the Mach-O level, TXM's release and research builds for this chip are
+nearly identical — no obvious "research build relaxes this check" flag visible from metadata or
+basic byte diff. If a real behavioral difference exists (e.g. research build skipping a
+signature check), it's buried in actual code, which needs real decompilation to find — i.e.
+back to the Ghidra blocker.
+
+**Status check-in:** Hopper's fragmented-function limitation (logged two entries up) is now the
+main thing blocking deeper progress on both SPTM's `sptm_retype` and this TXM release/research
+diff. Ghidra itself is already installed on this Mac; it just needs `GHIDRA_INSTALL_DIR` set in
+the analysis tool's connector settings and a restart — one step only the person running this
+session can do, not something doable from inside a tool call.
