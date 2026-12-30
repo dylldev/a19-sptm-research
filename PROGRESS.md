@@ -4299,3 +4299,31 @@ array reviewed. No security bug found anywhere in TXM today. Continuing research
 sessions: the 3 deferred large handler functions, the still-unlocated external entry gate, and
 deeper review of SPTM's remaining honestly-open items (the LOCKDOWN/CONFIGURE_ROOT halt_baddata
 artifacts, BATCH_SIGN_USER_POINTER's true purpose, and 9 of 10 GUEST_VA_TO_IPA jump targets).
+
+---
+
+## 2026-12-30 (partially reviewed the first large deferred function: reveals the "3 large entries" are chained stages of one unified property-index dispatcher, not independent handlers; reserved-index bitmask confirmed correct)
+
+Began reviewing the first of the three large deferred functions (`FUN_fffffff017069a2c`). This
+reveals something that reframes the last several entries: it's a **chip-identity property getter**
+(indices 0-2 map directly to `chip-epoch`, `board-id`, `chip-id` by name; higher indices map to
+`security-domain`, `cryptex1-product-class`, `pqc-validation-flags`, `unique-chip-id`, etc.), and
+for indices it doesn't recognize in its own range, it **tail-calls into the next large function in
+sequence** (`FUN_fffffff017069b60`, which itself chains into `FUN_fffffff017069bf4`, which chains
+into `FUN_fffffff017069f6c`) — meaning the three "large handler-array entries" flagged earlier
+today are not independent, parallel dispatch targets; they are sequential stages of one long
+property-index lookup, most likely split into separate physical functions by the compiler rather
+than written that way, each handling its own index sub-range and falling through to the next for
+anything outside it.
+
+**Confirmed a second, independent style of reserved-index rejection**, consistent with the
+explicit case-by-case trap pattern found in the earlier security-property dispatcher: this
+function uses a bitmask test (`(1 << index) & 0x21700000`) to instantly reject a specific set of
+reserved indices (20, 21, 22, 24, 29) within its handled range, returning a fixed "not supported"
+error rather than falling through to an undefined lookup. Both rejection styles agree in spirit —
+explicit, deliberate gating of unused indices rather than leaving gaps — and no inconsistency was
+found between them.
+
+This function is large enough that a full line-by-line trace was not completed in this pass; the
+portion reviewed is consistent with everything else found today (careful validation, no bug).
+Fully tracing the remaining chained stages is the clear next step for a future session.
