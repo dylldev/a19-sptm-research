@@ -638,3 +638,43 @@ real (large, coherent pseudocode) before trusting it, instead of taking the firs
 **Status**: treating this as resolved at the level this tooling can reach (a strong, well-reasoned
 inference from real decompiled code, not a guess) — moving on to TXM's alloc_type/nonce functions,
 which were still pending from earlier in the session.
+
+---
+
+## 2026-12-30 (TXM nonce functions: real entitlement list recovered; deep logic still blocked)
+
+Tried the same "verify size before trusting" approach on TXM's nonce functions.
+
+- `_txm_runtime_set_nonce`/`roll_nonce`/`copy_nonce`'s name strings are only used in the same
+  panic-stub cluster found earlier (confirmed, not re-examined in depth) — dead end, as expected.
+- Found a cleaner lead via `"Image4: attempted to set nonce digest again: %u"`: single xref,
+  resolved to a huge (88KB pseudocode) function at `0xfffffff01703c7dc`. But the actual xref site
+  is ~77KB into that function's address range, and the pseudocode at the start is a generic
+  allocation/overflow-check primitive (classic `a + b < a` integer-overflow guard, 16KB page-size
+  rounding, small numeric fault codes 0x40-0x43/0xc0 for different failure kinds) — a shared
+  low-level helper, not nonce-specific logic. TXM's real feature functions appear to get bundled
+  by the compiler into a small number of very large contiguous blocks, which is a different (and
+  in a sense worse) version of the "many tiny stubs" fragmentation problem seen earlier: this time
+  it's "one giant block holding many unrelated features," and paging to the specific logic inside
+  it by raw text offset isn't a reliable way to reach the real call site.
+- **A genuinely useful positive result along the way**: recovered TXM's actual nonce-entitlement
+  list (literal strings, no decompilation needed, so this is solid): `com.apple.private.img4.nonce.pdi`,
+  `...nonce.cryptex`, `...nonce.ddi`, `...nonce.cryptex1.boot`, `...nonce.cryptex1.asset`,
+  `...nonce.cryptex1.generic` (+ `.erm` variant), `...nonce.cryptex1.simulator`,
+  `...nonce.cryptex1.mobile-asset.code-install`, `...nonce.cryptex1.mobile-asset.code-load`, and
+  `com.apple.private.image4.nonce.propose.mobile-asset`. Each is almost certainly the exact
+  entitlement XNU/a process needs to roll or set that specific nonce domain — a concrete, checkable
+  list for anyone probing TXM's nonce API surface from the entitlement side rather than the code
+  side.
+- Also recovered real anti-replay semantics from nearby strings even without finding the function:
+  `"Image4: attempted to set nonce digest again: %u"` confirms a nonce digest can only be set
+  once (anti-replay by design); `"Image4: invalid nonce type for setting digest"` /
+  `"...for rolling"` confirm the nonce type is validated before either operation.
+
+**Honest status**: TXM's own runtime logic (alloc_type/dealloc_type, the real set/roll/copy_nonce
+bodies) remains out of reach with this tooling — not from one isolated failure, but from the same
+root cause hit repeatedly across both binaries: Hopper's function-boundary detection either
+over-splits (many tiny stubs) or over-merges (one huge block) real logic depending on how the
+compiler laid it out, and neither failure mode is fixable by trying more addresses. This is the
+clearest statement yet of why Ghidra (already installed, blocked only on the `GHIDRA_INSTALL_DIR`
+environment variable for REA's provider) is the right next tool, not a excuse to stop working.
