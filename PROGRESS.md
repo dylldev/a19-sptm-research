@@ -4270,3 +4270,32 @@ trivial stubs that just return a fixed error code (`0x2d`) for what are very lik
 not-applicable table slots. No bugs in any of them.
 
 This brings total handler-array coverage to roughly half of the ~21 entries, all reviewed clean.
+
+---
+
+## 2026-12-30 (reviewed the final small handler-array entries: a correctly-guarded claim/release flag pair and a trivial getter; 3 large entries explicitly deferred, not glossed over)
+
+Finished the smaller remaining entries in the handler array:
+- A claim/release pair (`FUN_fffffff01706a0a8`/`FUN_fffffff01706a0d8` claim, `FUN_fffffff01706a120`
+  release) protecting a single-owner flag byte in a per-context structure: claiming panics if the
+  flag is already set (no double-claim), releasing panics if the flag isn't set (no double-
+  release) — consistent, correctly-paired guard logic, no bug.
+- A trivial one-line getter reading a fixed structure field.
+
+**Three entries in this array are large, complex functions (multi-hundred-byte stack frames,
+several hundred to over ten thousand characters of decompiled code each) that were not reviewed
+in this pass** — deliberately left for a dedicated follow-up pass rather than rushed through or
+skipped silently. This honestly completes today's sweep of the handler array: of roughly 21
+entries, the great majority (simple-to-moderate complexity) are now reviewed with no bug found;
+the few large ones remain explicitly open.
+
+This is a natural checkpoint for today's TXM work. Summary of today's TXM findings: real Image4
+dispatch entry point located and its 6 defined operations reviewed (one dead, one orphaned but
+implemented); nonce set/roll primitives reviewed; boot-nonce manifest enforcement reviewed;
+coreTrust delegation confirmed; a real manifest-tag/nonce-domain table mapped with several
+confirmed genuine Apple Image4 tags (BNCH, BORD, CEPO, CHIP); a general device-security-property
+dispatcher reviewed with confirmed double-layer index validation; and most of a second handler
+array reviewed. No security bug found anywhere in TXM today. Continuing research in future
+sessions: the 3 deferred large handler functions, the still-unlocated external entry gate, and
+deeper review of SPTM's remaining honestly-open items (the LOCKDOWN/CONFIGURE_ROOT halt_baddata
+artifacts, BATCH_SIGN_USER_POINTER's true purpose, and 9 of 10 GUEST_VA_TO_IPA jump targets).
