@@ -1608,3 +1608,26 @@ CoreTrust itself (a separate, unexamined component) or in the as-yet-unexamined 
 path (the `"payload evaluation: starting signature evaluation"` string, structurally similar but
 not yet traced), but the orchestration logic in TXM itself, at every level checked, handles
 failure correctly.
+
+---
+
+## 2026-12-30 (IMG4 signature verification fully closed: payload-level path confirmed equally fail-closed)
+
+Finished the signature-verification thread by checking the payload-level path
+(`FUN_fffffff01707303c`/`FUN_fffffff017073160`), the sibling of the manifest-level path reviewed
+in the previous entry. It is structurally identical and equally careful: a capability-bit check
+gates whether payload signing is even expected (returns a hard error, not a silent skip, if not);
+getting the payload's type is a hard error if it fails (`0xe`); an oversized payload hash hard-fails
+(`0xb`); a failed digest computation hard-fails (`0x10`); and the actual signature callback's
+result, combined with the running error-state field, must both be exactly zero for the function
+to report success — every other path returns a distinct, meaningful nonzero code.
+
+**Both of TXM's two IMG4 signature-verification entry points — manifest-level and
+payload-level — are now fully traced from their top-level orchestrators down through their
+real sequencing logic, and both are fail-closed at every single gate checked.** Neither
+reproduces the specific "treat an unrecognized return value as success" flaw class behind past
+real-world jailbreaks. This is the most security-critical code path in the entire TXM binary, and
+it has now been reviewed thoroughly rather than assumed safe. The one thing this doesn't cover:
+the actual cryptographic math inside CoreTrust itself is a separate component this binary only
+calls into — not examined here, and out of reach of this project's current tooling (it would need
+the CoreTrust binary itself, which hasn't been part of this engagement's extraction so far).
