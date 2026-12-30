@@ -3683,3 +3683,21 @@ No bug found. This is a disciplined, one-time boot-finalization step that active
 SPTM's own PAPT alias bookkeeping against the live page tables before trusting the system is
 ready to proceed — exactly the kind of self-check that would catch a corruption or a logic error
 earlier in boot before it could be exploited later.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_HIB_BEGIN: correctly state-machine-gated hibernation start, no bug)
+
+Reviewed `SPTM_FUNCTIONID_HIB_BEGIN`'s real handler (`FUN_fffffff0270d83b0`), verified via the
+dispatch table. This one matches its name well — it begins SPTM's hibernation-image handling.
+
+Confirmed: a feature-enable flag must be set first (panics otherwise); the hibernation state
+machine must be in its expected starting ("idle") state before proceeding, and is immediately
+locked to a busy state for the duration of the call; a related tracking value is cross-checked to
+confirm a prior step actually ran ("Somehow we're in the verify non-wired mem state, but the SHA
+context isn't correct" — an honest internal-consistency panic, not a vague assumption); the
+supplied base address is validated to be a legitimate kernel address and page-aligned before use;
+a helper is called to begin tracking/hashing the hibernation image from that address; and the
+state machine is confirmed still locked (guarding against concurrent interference) before being
+released back to idle. No bug found — correct state-machine locking on entry and exit, with an
+explicit consistency check against a related subsystem rather than a bare assumption.
