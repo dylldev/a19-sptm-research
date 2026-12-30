@@ -2515,3 +2515,25 @@ increments and decrements these two tag-storage reference counts (with correct o
 underflow panics on each side), is this subsystem's real tag/untag operation — not something
 touching `write_exec_refcnt` as that detour considered and set aside at the time. No bug: the
 counters this gate depends on are themselves correctly bounds-checked everywhere they change.
+
+---
+
+## 2026-12-30 (new thread: reviewed xnu_iommu_retype_out — the generic, non-GPU DMA/IOMMU frame-ownership path, no bug)
+
+Reviewed `xnu_iommu_retype_out` (`FUN_fffffff0270fd120`), which governs retyping a frame away
+from being mapped into a generic IOMMU/DMA controller — distinct from the GPU-specific UAT
+subsystem fully reviewed earlier this session. This is the path relevant to any other
+DMA-capable peripheral (storage controllers and similar), not just the GPU.
+
+Confirmed: requires the frame's own `iommu_refcnt` be zero before allowing the retype (fail-closed
+on outstanding references, same pattern as everywhere else this session). Separately validates
+the specific IOMMU instance ID against a bounded table (at most 9 instances) and a per-instance
+"supported" flag before doing anything with it — rejecting any out-of-range or unrecognized
+instance outright. When the specific IOMMU instance has its own unmap callback registered, that
+callback is invoked with a per-CPU "which IOMMU instance is this" context field correctly saved
+and restored around the call, preventing the callback from being confused about which instance
+it's running for if called in a nested context.
+
+No bug found. This extends this session's IOMMU/DMA coverage beyond the GPU-only UAT subsystem to
+the general case, with the same disciplined bounds-checking and reference-count gating found
+everywhere else reviewed so far.
