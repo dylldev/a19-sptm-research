@@ -108,3 +108,46 @@ actual SPTM gate-call instruction sequence (likely a fixed opcode/HVC-style call
 mode) — this is slow, manual disassembly work. Needs a non-time-limited disassembler; the
 analysis so far used a 30-minute Hopper trial and intentionally stopped short of this to avoid
 racing the clock. Set up Ghidra (free, no time limit) before continuing this part.
+
+---
+
+## 2026-12-30 (boot-path trace, Hopper)
+
+Traced a real call chain starting from `__TEXT_BOOT_EXEC` (the 32 KB boot-stub segment),
+following unnamed functions (symbols are stripped, so addresses only):
+
+```
+0xfffffe000b518000  (__TEXT_BOOT_EXEC entry stub)
+  -> calls 0xfffffe000b4efc20 once, then spins forever (classic reset-vector halt pattern)
+     0xfffffe000b4efc20
+       -> `xpaci x6`  (strips a Pointer Authentication Code from a pointer in x6 —
+          notable: PAC-stripping right at a trust boundary is a meaningful tell)
+       -> calls 0xfffffe000ac4ee2c
+          0xfffffe000ac4ee2c  (large function, not fully named)
+            - does `tlbi x8` in a loop up to 0xfff iterations (TLB-invalidate-all — this
+              happens around page-table/MMU reconfiguration, which is the same neighborhood
+              SPTM setup lives in)
+            - reads/writes `daif` / `msr daifset` repeatedly (interrupt-mask manipulation,
+              typical of code that must run with interrupts disabled — e.g. while changing
+              page table state)
+            - calls many more unnamed subs: 0xfffffe000ac0c010, 0xfffffe000ae8d540,
+              0xfffffe000ac5df5c, 0xfffffe000ac11cb0, 0xfffffe000b423d64, 0xfffffe000ae1db30,
+              among others
+```
+
+**Not yet established:** whether this specific chain is SPTM bootstrap, a general exception
+handler, or something else — the TLB-invalidate + DAIF pattern is consistent with either.
+Needs proper call-graph tracing (not manual pseudocode-by-pseudocode, which is slow) — do this
+in Ghidra, not under a timed Hopper trial.
+
+**Immediate next step for whoever continues this:** open the kernelcache in Ghidra, start from
+`0xfffffe000ac4ee2c`, and build out its full callee graph plus check what calls *into* the
+`__TEXT_BOOT_EXEC` stub at `0xfffffe000b518000` in the first place (i.e. go up, not just down —
+find out what sets up the stack/exception level before jumping here; that context will say
+whether this is boot-time SPTM setup or an exception/panic path).
+
+**Kernelcache file location (for continuity):** currently only in
+`~/Downloads/iPhone18,3_27.2_24B119_Restore.ipsw` on this machine and the decompressed
+kernelcache under the session scratchpad (ephemeral — re-extract with the `pyimg4` method
+above if it's gone). Not committed to this repo (12 GB IPSW, 78 MB raw kernelcache — too large
+and arguably shouldn't be redistributed here anyway; keep it local).
