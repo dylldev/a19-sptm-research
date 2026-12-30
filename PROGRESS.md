@@ -3324,3 +3324,42 @@ Confirmed:
 No bug found. This further reinforces how much of SPTM's memory-management surface funnels
 through the one generic, already-verified batch-processing engine, rather than each operation
 reimplementing its own (and therefore potentially inconsistent) version of the same logic.
+
+---
+
+## 2026-12-30 (correction: the earlier "sptm_surt_alloc" review was mislabeled — that code is actually BATCH_SIGN_USER_POINTER's real handler; the real SURT_ALLOC is simpler and separately confirmed)
+
+**Self-caught mistake, corrected honestly.** Earlier today's entry "Review sptm_surt_alloc:
+confirms the packed per-process root-table allocator reuses the same slot- and ASID-level
+double-allocation guards" identified its target function (`FUN_fffffff02710e9fc`) by matching an
+internal debug-string name ("sptm_surt_alloc" appearing in a panic message), not by reading the
+real `SPTM_FUNCTIONID_SURT_ALLOC` dispatch-table entry directly. Re-verifying the actual dispatch
+table just now shows `SURT_ALLOC`'s real handler is a *different* address
+(`FUN_fffffff02710f09c`) — and `FUN_fffffff02710e9fc` (the function actually reviewed in that
+earlier entry) is genuinely the dispatch-table-confirmed handler for
+**`SPTM_FUNCTIONID_BATCH_SIGN_USER_POINTER`** instead.
+
+**So, re-attributed correctly: everything described in that earlier entry — the slot-level and
+ASID-level double-allocation guards — is `BATCH_SIGN_USER_POINTER`'s real behavior, not
+`SURT_ALLOC`'s.** This is itself a genuinely odd finding worth flagging honestly rather than
+explained away: a function dispatched under "batch sign user pointer" shows no pointer-signing
+instructions at all in its decompiled body — only slot/ASID-style allocation bookkeeping, matching
+the exact pattern already confirmed for the real `sptm_surt_alloc` naming collision case. Two
+plausible explanations, neither confirmed: (a) "ASID" here may be repurposed as a generic
+bitmap-allocation primitive for a hardware pointer-signing *key slot* rather than a literal
+address-space ID, with the actual batch-signing work happening elsewhere once the slot is
+reserved; or (b) this review still has the wrong code for this specific dispatch ID, since this
+project has now hit multiple real name/implementation surprises today and the dispatch table has
+previously shown non-contiguous, easy-to-misread layouts. Logged as unresolved, not asserted
+either way.
+
+**The real `SPTM_FUNCTIONID_SURT_ALLOC` handler** (`FUN_fffffff02710f09c`), now properly verified
+and reviewed: it's simpler than previously described — a single "free" bit per slot must be set
+before a slot can be claimed (panicking on a double-claim, and separately panicking if the slot
+isn't marked free when expected), a per-frame "free slot count" is decremented, and a helper links
+the newly-claimed slot into its containing structure. No ASID allocation happens in this function
+at all. No bug found in this corrected, real version.
+
+Lesson applied going forward: continuing to rely only on real dispatch-table byte reads (name
+pointer immediately followed by handler pointer) for every `SPTM_FUNCTIONID_*` attribution in this
+project, never an internal debug-string name match alone.
