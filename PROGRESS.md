@@ -2133,3 +2133,40 @@ No bug found. This closes out the review of SPTM's core generic CPU mapping mach
 coherent whole: the walk primitive, the map operation, the unmap operation, and the reference-
 count helpers they all share have now all been directly read and found to be internally
 consistent and fail-closed.
+
+---
+
+## 2026-12-30 (IMPORTANT, precisely scoped open question: does bootstrap_retype_frames stay reachable after boot, bypassing sptm_retype's full protections?)
+
+Found `bootstrap_retype_frames` (`FUN_fffffff0270f3404`), SPTM's fast-path for setting initial
+page ownership. Unlike the full `sptm_retype()` reviewed earlier this session, this function
+**does not** take the frame's exclusive lock, does not enforce the careful per-field metadata
+preserve/clear policy, and does not run the Dekker-locked TLB invalidation sequence — it directly
+pokes the frame's type byte and calls lower-level permission-update helpers. Its only gate is a
+single check at the top: a specific bit (bit 8) of a global `DAT_fffffff027126140` "bootstrap
+stage" value must be set, or it panics with `"Expected bootstrap stages not reached"`.
+
+**Why this might matter**: tracing one of its callers up the chain (`FUN_fffffff0270b7054`)
+shows a function that reads its arguments from a fixed per-CPU state block at offsets `0xb40`
+through `0xb78` and clears `spsel` before calling in — the same shape as the SPTM dispatch-table
+entry trampolines already confirmed for the UAT/GPU endpoints earlier this session. If this
+really is a live, externally-reachable dispatch entry (not purely internal bootstrap-sequence
+code), then whether this fast, lock-free retype path stays callable *after* boot completes
+depends entirely on one fact that hasn't been established yet: **is bit 8 of
+`DAT_fffffff027126140` a one-way "we have reached at least this stage" flag that stays set
+forever once boot gets there, or a phase marker that gets explicitly cleared again once the
+bootstrap-only retype window closes?** If it's the former, this function would remain callable
+indefinitely at runtime without any of the protections `sptm_retype()` enforces — a real gap.
+If it's the latter (the far more likely, sounder design), this is just an intentionally fast,
+appropriately-scoped bootstrap-only path with no issue.
+
+**Why this is logged as an open question, not a finding either way**: `DAT_fffffff027126140`
+is referenced in over 250 places throughout SPTM (it's a central, heavily-used state variable),
+far too many to manually check for the handful of actual *write* sites in one pass. Guessing
+either conclusion from this alone would be irresponsible. **Precise next step for a future
+session**: find every instruction that *writes* (not reads) `DAT_fffffff027126140`'s bit 8
+specifically — likely a handful of sites, not hundreds — and determine whether any of them clear
+it after the retype-frames bootstrap window closes. A targeted raw-bytes/instruction search for
+store instructions near the known cold-boot entry sequence (`0xfffffff0270bf000`, found earlier
+in this project) and any later "bootstrap finalize" function is the right approach, rather than
+reading all 250+ read-sites.
