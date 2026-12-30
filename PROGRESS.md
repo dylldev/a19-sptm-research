@@ -4865,3 +4865,47 @@ compatibility tables (`DAT_fffffff02701b218`/`DAT_fffffff02701b238`) and the del
 transition validator (`FUN_fffffff0270c72e8`) have not yet been independently decompiled and
 checked. This is flagged as the clear highest-priority target for the next pass, rather than
 closed out prematurely.
+
+---
+
+## 2026-12-30 (major architectural discovery: traced RETYPE's delegated validator all the way to SPTM's real generic domain-transition/dispatch engine, confirming RETYPE genuinely hands part of its decision to TXM; several real security guardrails confirmed, no bug found in what was reviewed, but this is dense enough to flag as a continuing target)
+
+Followed `RETYPE`'s delegated type-transition call (`FUN_fffffff0270c72e8` → `FUN_fffffff0270b6c9c`)
+all the way down. It is not permission-check logic itself — it is a full CPU-context save routine
+(masks interrupts, switches to `SP_EL1`, saves every callee-saved integer and floating-point
+register plus the stack pointer into a per-CPU, depth-tracked save area supporting nested calls)
+that ends by calling `FUN_fffffff027103420(3)`.
+
+**That function is SPTM's real generic cross-domain dispatch/transition engine**, confirmed
+beyond doubt by its own embedded panic strings: `"[SPTM Dispatch] Found illegal dispatch entry
+point..."` and, critically, `"Invalid hop detected when transitioning XNU->TXM %llu"` — this is
+literally the mechanism SPTM uses to hop into TXM (and, by the same generic machinery, into other
+domains). **This confirms `RETYPE` genuinely delegates part of its type-transition decision to
+TXM** for certain cases, exactly as hypothesized in the prior entry.
+
+Reviewed its validation layers, several of which are real, meaningful security guardrails:
+- Current/next state and event-type values are bounds-checked against a fixed state-transition
+  table before any lookup proceeds.
+- The resolved transition's target handler pointer must be non-null — a zero entry for a given
+  (domain, table, endpoint) combination is treated as `"Found illegal dispatch entry point"` and
+  panics, not silently ignored. This lines up precisely with today's earlier finding that TXM
+  registers its real endpoints with SPTM via a one-time boot-time supervisor call: an endpoint
+  that was never registered this way simply has no valid entry here.
+- A permission bitmap is checked per caller-domain before a cross-domain jump is allowed, with an
+  explicit violation path (`FUN_fffffff0271031f0`/`FUN_fffffff0271033c4`, likely domain-lock/
+  unlock bookkeeping) before panicking.
+- **A specific XNU→TXM hop is only permitted when the per-CPU nesting depth is exactly at its
+  base level** (`== 1`), panicking as an explicit `"Invalid hop detected"` otherwise — a concrete
+  guardrail against a confused, re-entrant, or out-of-order transition into TXM.
+- Before completing a hop that carries a stack/data-structure reference across the domain
+  boundary, that reference's own physical-memory type is checked (must match a specific expected
+  type byte) before the handoff proceeds — another explicit type-confusion guardrail, consistent
+  with this project's broader theme of SPTM enforcing strict typing on everything that crosses a
+  trust boundary.
+
+**No bug found in this pass**, but, consistent with the honesty standard already applied to
+`RETYPE` itself, this is flagged as reviewed-but-not-exhaustive: the full contents of the state-
+transition table, and the exact domain/table/endpoint permission-bitmap semantics, have not yet
+been independently mapped out. This dispatch engine is now a strong candidate for deeper,
+continued review, since it sits at the exact boundary this research project cares about most —
+the real mechanism by which SPTM and TXM hand control to one another.
