@@ -5081,3 +5081,31 @@ concretely on the SPTM side as well, tying those two findings together. The rema
 correctly-ordered reference-count release cascade confirmed safe throughout today's SPTM review.
 
 **No bug found anywhere in `CONFIGURE_SHAREDREGION`** after a complete read.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_FIXUPS_COMPLETE: fifth confirmed case of the decompiler hiding real PAC-signing instructions today; raw instructions show it genuinely signs a pointer, which makes the function's name make sense after all)
+
+Confirmed `FIXUPS_COMPLETE`'s real handler (`FUN_fffffff02711486c`) via the dispatch-table-triple
+method. Its decompiled C was nearly byte-for-byte identical to `SIGN_USER_POINTER`'s earlier
+misleading decompile (same parameter-bit validation, same DAIF-masking wrapper, same system-
+register diversification-bit toggle, apparently "returning param_1 unchanged") — immediately
+recognizable as the same decompiler blind spot already caught multiple times today.
+
+Checked the real raw instructions directly and confirmed it: depending on the validated selector
+parameter, the function executes either `pacda x17, x16` (sign with the data key, context in
+x16) or `pacia1716` (a fixed-register ARMv8.3 instruction-key signing form) on the caller's
+pointer (loaded into x17), then returns the freshly-signed value — genuine pointer signing, not
+a no-op, exactly as with `SIGN_USER_POINTER` earlier.
+
+**This actually resolves the name sensibly**: "fixups complete" reads naturally as "once a
+pointer's relocation fixups have been applied, sign it" — i.e., this is the call used to produce
+the first valid signature for a pointer after its target address is finalized, which is precisely
+the open question flagged earlier today about where a pointer's *original* signature comes from
+(as opposed to `SIGN_USER_POINTER`'s verify-style re-signing). This is a good candidate answer to
+that open question, though not yet proven to be the only such path.
+
+This is the fifth time today that trusting the real ARM64 instructions over the decompiler's
+output changed the conclusion; no bug found, but the methodology lesson (never trust a SPTM/TXM
+decompile that looks suspiciously like "validate, toggle a register, return unchanged" without
+checking raw instructions) is now well and repeatedly established for this project.
