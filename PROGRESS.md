@@ -3701,3 +3701,21 @@ a helper is called to begin tracking/hashing the hibernation image from that add
 state machine is confirmed still locked (guarding against concurrent interference) before being
 released back to idle. No bug found — correct state-machine locking on entry and exit, with an
 explicit consistency check against a related subsystem rather than a bare assumption.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_HIB_VERIFY_HASH_NON_WIRED: correctly gated hash finalization/verification step, no bug)
+
+Reviewed `SPTM_FUNCTIONID_HIB_VERIFY_HASH_NON_WIRED`'s real handler (`FUN_fffffff0270d853c`),
+verified via the dispatch table — the step after `HIB_BEGIN` in the hibernation sequence. Also
+matches its name well.
+
+Confirmed the same feature-flag and state-machine gates as `HIB_BEGIN` (state must be idle,
+locked to busy for the duration; the SHA-context tracking value must already show "verify
+non-wired mem" state), then finalizes the running hash into a local buffer via a validated
+callback and passes it to a dedicated comparison routine against the expected reference digest.
+The SHA-context tracking value is cleared afterward, the state guard is confirmed intact before
+release, and the state is set to a different value than `HIB_BEGIN`'s idle state — consistent
+with this being a distinct step in a multi-stage sequence rather than a return to the same
+starting point. A stack-canary check at the end (standard compiler-inserted stack protection) is
+also present and correctly wired. No bug found.
