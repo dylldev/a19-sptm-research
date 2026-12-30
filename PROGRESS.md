@@ -860,3 +860,39 @@ reaches this permission function ever be wrong, forged, or stale."
 dispatch-table/trampoline work from earlier — the domain_id checked here should be the same one
 the dispatch permission-bitmask gate already validates) and confirm it can't be influenced by the
 caller beyond what the dispatch table legitimately allows.
+
+---
+
+## 2026-12-30 (found and cross-confirmed the real dispatch handler; refines the permission-check finding)
+
+Earlier this session I had `sptm_dispatch`'s body mislabeled: `0xfffffff027103a9c` is actually
+`sptm_register_dispatch_table` (confirmed now by its exact panic text, "tried registering the
+same dispatch table twice", and that it enforces the table/domain-id range `0-19` — `0x13 < id`
+panics, so 20 is the real domain-id ceiling, not something I'd stated precisely before). The real
+per-call dispatch handler is the callback it registers, `0xfffffff027103ba4` — decompiled with
+Ghidra, and it both confirms and sharpens the earlier permission-check description:
+
+- **Two separate numbering spaces, not one.** `domain_id` / `endpoint_id` (which dispatch table
+  and which handler slot) come from the call argument itself (`param_1`'s upper 32 bits / low 6
+  bits) and range 0-19 / 0-63. Separately, the **caller's own identity** is read fresh from
+  per-CPU state (`*(char*)(cpu_base+0xb30)`) at dispatch time — this is a different, smaller tag
+  space (values seen: `0x14`=20, `0x16`=22) that classifies *who is calling*, not *which table is
+  targeted*. My earlier entry conflated these as the same "domain id" — they're related but
+  distinct: one says where the call is going, the other says where it came from.
+- **The permission check is caller-type-specific, not a single generic bitmask test**: if the
+  caller's own type tag is `0x16` (22) and the target endpoint's permission byte doesn't have bit
+  0 set, dispatch is refused with a logged violation
+  (`"caller_domain(%s), domain(%s), table(%s), endpoint_id(%s)"`, error code `0x62`); if the
+  caller's type tag is `0x14` (20) and bit 1 isn't set, it's refused with error code `0x70`.
+  Otherwise the call proceeds through the trampoline (`sub_fffffff0270b6474`, cross-confirmed
+  working identically under Ghidra and Hopper — good agreement between both decompilers on this
+  function specifically). This means the endpoint permission byte encodes, at minimum, two
+  independent "may caller-type X reach this" bits, not a single flag — worth checking whether
+  there are more than two meaningful bits once a concrete endpoint table is read directly.
+- **Where `caller_domain_id` (the targeted domain, not the caller type) gets its value is still
+  open**: `param_1` arrives as an argument to this handler, meaning *something upstream* packs it
+  — most likely the hardware exception/SMC entry path that invokes this callback, reading it from
+  a syndrome register or similar hardware-set value rather than from caller-controlled general
+  registers. That's the one remaining link needed to fully close the "can domain identity ever be
+  forged" question raised in the previous entry — tracing `FUN_fffffff027102ee4` (the function
+  this handler is registered through) is the concrete next step.
