@@ -5060,3 +5060,24 @@ right call rather than reporting a false race-condition finding.
 This closes out `UNNEST_REGION` with no bug found, and reinforces this project's standing rule to
 verify any suspicious-looking decompiled control flow against raw instructions before concluding
 anything, bug or clean.
+
+---
+
+## 2026-12-30 (completed full review of SPTM_FUNCTIONID_CONFIGURE_SHAREDREGION: the counterpart to NEST_REGION, with the same real bounds/type/ID guardrails plus a mix-n-match-prevention flag check; no bug found)
+
+Confirmed and fully reviewed `CONFIGURE_SHAREDREGION`'s real handler (`FUN_fffffff027111f30`).
+This is the counterpart to `NEST_REGION`, used when pulling already-nested shared-region page
+entries into a new root's own mapping rather than moving them out. It repeats every real
+guardrail already confirmed for `NEST_REGION` today: matching shared-region IDs on both sides
+(rejecting the 0xff "unassigned" sentinel), the same per-ID bounds-table check that the address
+range stays inside its registered window, and a per-entry check that each page-table entry still
+carries the expected nested-shared-region leaf type before being accepted.
+
+One additional, distinct guardrail found here: before accepting an entry, it checks a specific
+global byte (`DAT_fffffff0270aee21`) equals a fixed value, and checks a specific permission bit
+in the destination page's per-type table — consistent with the "mix-n-match-prevention-status"
+property already identified during this project's earlier TXM review, now seen enforced
+concretely on the SPTM side as well, tying those two findings together. The remainder is the same
+correctly-ordered reference-count release cascade confirmed safe throughout today's SPTM review.
+
+**No bug found anywhere in `CONFIGURE_SHAREDREGION`** after a complete read.
