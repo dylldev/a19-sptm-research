@@ -4025,3 +4025,25 @@ logic. The remaining open items are architectural, not implementation bugs: loca
 entry gate (to settle whether an opcode of 6 is externally reachable at all) and confirming
 exactly what register content an opcode-6 request would return given the switch's fallthrough
 behavior.
+
+---
+
+## 2026-12-30 (reviewed TXM's core nonce set/roll primitives: consistent bounds checks and double-set guards across both, no bug)
+
+Reviewed the two low-level primitives behind TXM's nonce subsystem (the real logic underneath
+the "roll nonce" dispatch operation reviewed earlier, and its "set digest" counterpart):
+
+- **Set nonce digest** (`FUN_fffffff01706f790`): bounds-checks the nonce type against a maximum
+  of 16 (17 valid types, matching a 17-entry, 0x40-byte-per-entry table), bounds-checks the
+  digest length against a maximum of 48 bytes (which fits exactly within each table entry's
+  layout with no overflow), and refuses to set a digest a second time for the same nonce type
+  (panics rather than silently overwriting) before copying the digest in.
+- **Roll nonce** (`FUN_fffffff01706f834`): uses the identical nonce-type bound (maximum 16)
+  before marking that type's slot for a roll.
+
+Both share the same table and the same bound, consistently applied; no off-by-one, no missing
+check, no path that writes outside the 17-entry table. No bug found.
+
+Next: reviewing the higher-level Image4 manifest-evaluation nonce *enforcement* logic (comparing
+a manifest's anti-replay nonce against the expected value) — historically the most bug-prone part
+of Image4 trust evaluation across the whole platform.
