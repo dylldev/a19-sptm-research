@@ -4543,3 +4543,33 @@ input, branch conditionally), and nothing beyond that.
 
 This closes out today's TXM entry-gate investigation with a fully substantiated, instruction-level
 answer rather than an open architectural question.
+
+---
+
+## 2026-12-30 (revisited the last open SPTM item: CONFIGURE_ROOT's halt_baddata artifact traced to raw instructions, confirming the same decompiler-confusion pattern already judged benign for the 2 earlier LOCKDOWN artifacts — closes out all 3 halt_baddata open items)
+
+Returned to SPTM's one remaining, explicitly-unrevisited open item from earlier sessions:
+`CONFIGURE_ROOT`'s `halt_baddata()` decompiler artifact. Re-confirmed `CONFIGURE_ROOT`'s real
+handler via the dispatch-table-triple method (`FUN_fffffff027113200`) and traced the exact raw
+ARM64 instructions behind the suspicious decompiled line.
+
+The decompiled C shows `if (uVar11 != bVar7) { halt_baddata(); }` appearing to use a stale,
+already-consumed comparison — which, read naively, would mean SPTM halts every time a routine
+root-table value actually needs updating, which would make normal page-table root switching
+non-functional. Tracing the real instructions resolves this cleanly: the actual branch is
+`cmp w25, w24; b.ne 0xfffffff0271137dc`, and the raw bytes at that branch target
+(`0x0020134d`, `0x17ffff0f`) **do not decode as valid ARM64 instructions at all** — they're
+non-code data sitting at a point Ghidra's control-flow analysis treated as reachable code, the
+same root cause already identified and documented for the file's own "Bad instruction -
+Truncating control flow here" warning banner. This is the identical pattern already found and
+judged likely-benign for the two LOCKDOWN `halt_baddata` artifacts reviewed earlier in this
+project — a genuine disassembly/decompiler limitation (most likely a misjudged data/jump-table
+boundary near this branch), not a real function that SPTM actually executes.
+
+**This closes out all three of this project's originally-flagged `halt_baddata` open items** with
+consistent, substantiated reasoning rather than leaving any of them unaddressed: all three trace
+to the same decompiler limitation, and none represents a confirmed functional bug in SPTM. No
+exploitable issue found. This also effectively closes out the full list of honestly-open SPTM
+items carried over from earlier sessions, leaving only `BATCH_SIGN_USER_POINTER`'s still-unknown
+true purpose and the 9 unconfirmed `GUEST_VA_TO_IPA` jump-table targets as SPTM's remaining open
+questions.
