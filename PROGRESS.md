@@ -1831,3 +1831,24 @@ connection was speculative and turned out to be false once actually checked, rat
 confirmed by code. The SART ownership question remains exactly where the earlier
 reasoned-but-not-traced conclusion left it — not reopened, not newly resolved, just correctly
 back to its prior status after a dead-end side branch.
+
+---
+
+## 2026-12-30 ("SK" identified in context: likely a DART/IOMMU controller instance name, not a top-level privileged domain like XNU/TXM)
+
+Chased down the second reference to the `"SK"` string (the one flagged as unidentified in the
+domain-table finding). It's used inside a DART function — DART is Apple's name for the IOMMU
+(the hardware that controls which memory a given device/peripheral is allowed to access) — and
+specifically appears as a fill-in value for one of the `%s` placeholders in the panic message
+`"%s: dart %p (%s:%u): Not serialized request from %s\n"`.
+
+**Correcting the framing from two entries ago**: this strongly suggests `"SK"` is a short
+*instance name* for one particular DART controller (there are normally several DART instances on
+an Apple SoC, one per peripheral that needs memory-mapped I/O protection, each usually given a
+short code name), not a fourth top-level privileged caller sitting alongside SPTM, XNU and TXM.
+Those three really are privileged software domains that call into SPTM's dispatch mechanism; `SK`
+looks instead like a hardware-block identifier reused from the same name-string area, likely for
+logging/diagnostics purposes rather than as a dispatch-level caller identity. What this two-letter
+code is short for specifically (which exact peripheral) is still not identified — flagged
+honestly as unknown rather than guessed — but its *category* (a DART instance name, not a
+dispatch-domain name) is now reasonably well supported by direct code context.
