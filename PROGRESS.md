@@ -3985,3 +3985,17 @@ every exit path, including the failure path (which also logs a specific
 `"failed to set release type: %d"` message rather than silently swallowing the error), a bounded
 sanity check on the final result code before returning (panicking if it's outside the expected
 error-code range), and a stack-canary integrity check. No bug found.
+
+---
+
+## 2026-12-30 (reviewed TXM's reachable operation 3: per-handle property/slot configuration with a clean double-set guard, no bug)
+
+Reviewed the real handler for operation 3 (`FUN_fffffff017068578`). It looks up a caller-supplied
+handle (explicitly validated to fit in 32 bits — the upper 32 bits of the raw input must be zero,
+rejected otherwise), finds the handle's associated tracking slot (cleanly logging and returning an
+error, "no slot for handle", rather than crashing, if the handle doesn't resolve to one),
+**refuses to proceed if that slot's configuration field is already set** — a clean double-set
+guard returning a specific error code rather than silently overwriting an existing configuration
+— and only then copies the caller's parsed fields into the slot and finalizes it. Resource
+cleanup, the result-code sanity bound, and the stack-canary check all match the discipline seen
+in operation 0. No bug found.
