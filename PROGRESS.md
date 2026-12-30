@@ -3233,3 +3233,27 @@ to this operation:
 
 No bug found. Together with `MAP_PAGE`, this completes review of both page-table-installation
 primitives with no issues found in either.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNMAP_TABLE: completes full review of both map/unmap primitive pairs, no bug)
+
+Reviewed the handler for `SPTM_FUNCTIONID_UNMAP_TABLE` (dispatch wrapper `FUN_fffffff027110880`
+delegating to the real implementation, `FUN_fffffff02710f34c`) — the operation that removes a
+batch of intermediate page-table entries (as opposed to `UNMAP_REGION`, which removes leaf
+mappings).
+
+Confirmed the same architecture and discipline already seen in `UNMAP_REGION`: non-null
+"preflight"/"finalize" callback function pointers required, a bounded batch loop with
+optimistic-concurrency retry when an entry's value has changed since it was last read, and correct
+barrier/TLB-invalidation sequencing performed only when something was actually changed. It adds
+one more explicit internal-consistency cross-check not seen in the leaf-unmap path: it verifies
+that whether a page's own frame-tracking entry exists agrees with whether the raw page-table entry
+itself is marked valid, panicking ("Page FTE does not match the validity of the previous PTE") if
+the two ever disagree — catching an internal bookkeeping corruption before it could be acted on.
+Reference-count release is checked and correct on every path, including every retry and failure
+branch.
+
+No bug found. This completes a full pass over both map/unmap primitive pairs — `MAP_PAGE` /
+`UNMAP_REGION` for leaf pages, and `MAP_TABLE` / `UNMAP_TABLE` for intermediate page-table nodes —
+with no issues found in any of the four.
