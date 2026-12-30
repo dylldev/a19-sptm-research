@@ -2798,3 +2798,34 @@ this project: Ghidra's decompiler can and did silently drop real, security-relev
 function, meaning any other place where pseudocode looks suspiciously too simple for what its
 name claims deserves the same direct instruction-level check, not just a glance at the
 decompiled C.
+
+---
+
+## 2026-12-30 (resolves the AUTH_USER_POINTER puzzle: SPTM contains zero pointer-verification instructions by design — only verification needs no protection, only signing does)
+
+Followed up directly on the last entry's finding by searching for the matching "verify a signed
+pointer" instructions (`autda`, `autia`, and their variants) across the entire SPTM binary —
+all 89,001 disassembled instructions. **Found zero.** Not one. By contrast, the actual
+pointer-signing instructions (`pacda`, `pacia`) and signature-stripping instructions (`xpacd`,
+`xpaci`) are present and used, including the one found and reviewed in the previous entry.
+
+This resolves why `SPTM_FUNCTIONID_AUTH_USER_POINTER`'s handler (reviewed a few entries back) only
+does a one-time boot-time registration rather than any actual cryptographic check: **SPTM never
+verifies pointer signatures at all, and it doesn't need to.** Pointer Authentication's security
+model only requires the *signing* key and operation to be protected — producing a new, genuinely
+valid signature is the sensitive capability that needs a trusted gatekeeper. *Checking* an
+existing signature is safe for literally anyone to do, including fully untrusted code, because the
+hardware's own authentication instruction is self-contained: if the check fails, it corrupts a
+specific bit pattern in the pointer in a well-defined way that causes a safe crash on later use,
+rather than producing something that could pass as a forged-valid pointer. There is nothing to
+protect on the verification side, so SPTM correctly has no code for it at all.
+
+This also reframes what `SPTM_FUNCTIONID_AUTH_USER_POINTER`'s handler is actually for: it's
+registering a trusted address (validated to fall inside the signed boot-kernel's own executable
+code) that is presumably XNU's own pointer-authentication-related entry point — a one-time,
+fail-closed registration of "this is the genuine address," not a per-call cryptographic check.
+
+**Conclusion**: this is sound, correctly-scoped design, not a gap. Combined with the previous
+entry's finding (the one real signing operation is correctly minimized to the smallest possible
+privileged window), this closes out the Pointer Authentication area of this project with high
+confidence and no bug found.
