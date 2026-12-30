@@ -4698,3 +4698,29 @@ this means **every question flagged as open anywhere in this project's SPTM and 
 has now been run to ground**, leaving only the un-sampled remainder of the later chained chip-
 identity dispatcher stages (2, 3, 4) as a genuinely new area for a future session, rather than an
 item that was already investigated and left uncertain.
+
+---
+
+## 2026-12-30 (confirmed chained dispatcher stage 2's own named cases match earlier sampling; no new bug, no further open gaps found in the chain today)
+
+Reviewed chain stage 2 (`FUN_fffffff017069b60`) in full. Its own directly-handled cases are
+`unique-chip-id` (index 4, consistent with the earlier-confirmed property) and index 0x1b (27),
+which returns a fixed value (0x2d) directly — consistent with the small number of simple fixed-
+return stubs already found elsewhere in the broader handler array. Everything else falls through
+into the shared continuation body already reviewed (stages 3 and the terminal stage), with the
+same index checks (`<0x1c`, `<0x10`, `!=9`, `!=10`) confirmed to match exactly. No bug, and no
+additional gap found beyond what was already mapped earlier today.
+
+### Status: today's research session complete
+
+All of today's originally-open SPTM items (all 3 `halt_baddata` artifacts, `BATCH_SIGN_USER_POINTER`'s
+true purpose, and all 10 `GUEST_VA_TO_IPA` jump-table targets) and TXM items (the full Image4
+dispatcher and its opcode-6 fallthrough, the nonce subsystem, manifest enforcement, coreTrust
+delegation, the manifest-tag table, the full chained chip-identity dispatcher across all 4 stages,
+the real boot entry point, and the supervisor-call endpoint-registration mechanism) have now been
+run to ground with concrete evidence, with no outstanding security bug found anywhere in either
+monitor. This represents the most complete single-day coverage of this project's SPTM and TXM
+review to date. No genuine blocker has been hit; research continues from here as new angles are
+identified (for example, a fresh pass over areas already marked "likely benign" with even deeper
+instruction-level scrutiny, or extending the same dispatch-table-triple method to any SPTM/TXM
+function IDs not yet attempted).
