@@ -3363,3 +3363,20 @@ at all. No bug found in this corrected, real version.
 Lesson applied going forward: continuing to rely only on real dispatch-table byte reads (name
 pointer immediately followed by handler pointer) for every `SPTM_FUNCTIONID_*` attribution in this
 project, never an internal debug-string name match alone.
+
+---
+
+## 2026-12-30 (follow-up: confirmed with real evidence that BATCH_SIGN_USER_POINTER's handler contains zero PAC instructions anywhere in its body)
+
+Direct follow-up on the open question from the previous entry. Checked every `pacda`/`pacia`
+instruction address found anywhere in the whole binary (from the full instruction-mnemonic search
+run earlier this session, when reviewing `SIGN_USER_POINTER`) against `BATCH_SIGN_USER_POINTER`'s
+real handler address range. **None fall inside it** — confirmed with real evidence, not just a
+pseudocode read, that this function performs zero actual pointer-signing hardware instructions.
+
+This doesn't resolve the open question from the previous entry, but it does rule out "the
+decompiler silently dropped a signing instruction the same way it did for `SIGN_USER_POINTER`"
+(which was genuinely checked and ruled out, rather than assumed). The function is, in its
+entirety, a slot/resource-reservation operation structurally identical to the real `SURT_ALLOC`
+pattern. Left open, honestly, for a future pass: what resource this specific allocation actually
+reserves, and where the real per-pointer signing work for a "batch" of pointers happens.
