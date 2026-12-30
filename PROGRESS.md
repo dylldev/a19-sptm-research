@@ -1116,3 +1116,48 @@ code (the `set_nonce`/`roll_nonce` functions already mapped) looks up by type id
 semantics beyond "entitlement string + type id" aren't fully pinned down — a reasonable
 stopping point for this specific sub-thread; the security-relevant behavior (write-once digest,
 manifest-nonce comparison) is already independently confirmed in the functions examined earlier.
+
+---
+
+## 2026-12-30 (major new subsystem found: SPTM gatekeeps the GPU's own page tables via UAT)
+
+Searching for "UAT" strings (referenced in the DMA permission function from earlier as two
+special memory ranges) uncovered a whole subsystem not previously touched: SPTM mediates the
+**GPU's own MMU/page-table management** (UAT — matches Apple's known internal name for the GPU
+driver's page-table structure in AGX/IOGPU code). This is a full endpoint family with 13 distinct
+operations and 27 distinct violation codes, by far the richest, most complex domain found in SPTM
+so far — more so than NVMe or SART:
+
+**Endpoints** (`SPTM_UAT_ENDPOINT_*`): `INIT_STATE`, `DESTROY_STATE`, `MAP_TABLE`/`UNMAP_TABLE`,
+`MAP_BEGIN`/`MAP_CONTINUE`, `PREPARE_FW_UNMAP_BEGIN`/`_CONTINUE`, `UNMAP_BEGIN`/`UNMAP_CONTINUE`,
+`SET_CTX_ID`/`REMOVE_CTX_ID`, `GET_INFO`, `REVOKE_SAPT_MULTIPAGE`. The begin/continue pairing on
+map, unmap and firmware-unmap operations suggests these are long-running, resumable operations —
+likely because a single GPU page-table update can span more pages than one SPTM call can safely
+process atomically, so the work is explicitly checkpointed across multiple calls.
+
+**Violation codes** reveal exactly what SPTM checks before trusting a GPU driver's page-table
+request: object type/subtype validity, root-table validity, object state legality, object offset
+validity, **context ID validity** (GPU address-space/context isolation — this is the mechanism
+that would stop one GPU context's page tables from being confused with another's),
+**reference-count validity** (use-after-free-style protection on UAT objects), virtual and
+physical address validity, page-table-level validity, firmware-table legality, **translation
+table entry (TTE) legality**, and critically: `ILLEGAL_MAP_FOUND_OCCUPIED_PTE` /
+`ILLEGAL_UNMAP_FOUND_FREE_PTE` — SPTM refuses to map over an already-occupied page-table entry or
+unmap an already-free one, which is exactly the kind of check that prevents a double-mapping or
+double-free style bug in GPU page tables. Also: segment count/validity checks, TTBAT (translate
+table base address table) mapping legality, mapping-count validity, cached-mapping and
+cache-flush legality, and context-id-specific set/remove violations.
+
+**Why this matters**: the GPU driver is one of the most complex, highest-bandwidth, most
+frequently-exercised pieces of code talking to SPTM — more operations, more state, more apparent
+surface area than anything examined so far in this project. The `begin`/`continue` resumable-call
+pattern across multiple SPTM invocations is a natural place to look for a state-consistency bug
+(can the state change between a `_BEGIN` and its matching `_CONTINUE` in a way SPTM doesn't
+re-validate?), and the explicit occupied/free PTE checks are the sign that this exact bug class
+has already been considered by SPTM's authors — worth checking whether those checks are complete
+across every entry/exit path, not just the common one.
+
+**Status**: subsystem identified and its full operation/violation surface mapped from real string
+data; no specific function bodies examined yet. This is the strongest concrete next-session target
+identified in this project so far — a large, complex, stateful subsystem with an explicit
+resumable-operation pattern that hasn't been looked at line-by-line.
