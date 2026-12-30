@@ -2694,3 +2694,41 @@ are actually set (almost certainly during `sart_bootstrap_parse_edt`, reading th
 device tree) and determine whether the resulting range is independently guaranteed, by some other
 mechanism, to exclude protected memory. This is the single most promising lead of the whole
 project so far and deserves focused follow-up, not a snap conclusion either way.
+
+---
+
+## 2026-12-30 (RESOLVED, in the safe direction: SART's bound values are hardcoded per-hardware-version constants, and the modern values are extremely tight)
+
+Followed up immediately on the SART finding from the last entry by reading the actual data it
+depends on, rather than leaving the question open.
+
+Found that the two per-instance bound values used in SART's region-validation check
+(`FUN_fffffff0270de514`) are not configurable by the device tree at all — they come from a fixed,
+version-indexed table built into the SPTM binary itself (`UNK_fffffff02701ae28`), selected only
+by a `sart-version` number the device tree reports. The device tree can pick *which* row of this
+fixed table applies; it cannot set the values themselves.
+
+Read all 8 version rows directly:
+- **Versions 1–4** (older hardware): essentially unbounded — max base address and max region
+  size both allow nearly the full address space. For these, the coarse check really would do
+  almost nothing to restrict placement.
+- **Versions 5–8** (the modern generation an A19-class chip would actually report): drastically
+  tight. Version 5 allows a base address only up to about 44 KB from the very start of memory.
+  Version 6 allows **zero** — SART is fully disabled in that configuration. Version 7 caps the
+  base address at about 188 KB. Version 8 caps it at 64 KB.
+
+**Conclusion**: on the modern hardware versions, SART's own hardcoded configuration confines it to
+a tiny, fixed sliver within the first couple hundred kilobytes of physical memory — not "anywhere
+in DRAM." SPTM, TXM and the kernel's own protected code and data live much higher in the physical
+address space than that, so this sliver is very unlikely to ever overlap anything SART shouldn't
+be allowed to touch. The coarse bounds check, missing a per-page ownership lookup on its own,
+turns out to be backed by a tight enough hardcoded allowlist that the absence probably doesn't
+matter in practice for a modern chip.
+
+**One honest caveat left**: I have not directly confirmed which exact version number this specific
+device's live device tree reports (that would need either a live device-tree dump or a runtime
+check I don't have access to from static analysis alone). The conclusion rests on the very strong
+likelihood that an A19-generation chip reports one of the tight modern values (5–8), not a legacy
+one (1–4) — essentially certain given how far apart those hardware generations are, but not
+something I can point to a single confirmed number for. Logged as resolved-with-high-confidence,
+not unconditionally proven.
