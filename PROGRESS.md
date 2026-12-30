@@ -4242,3 +4242,31 @@ This further confirms the array is genuinely TXM's manifest-evaluation handler t
 directly reproduces a string already seen in this session's nonce-domain string survey). No bug
 found in any of the 6 entries reviewed so far out of roughly 21; continuing through the remaining
 entries is the concrete next step, alongside the still-unlocated external entry gate.
+
+---
+
+## 2026-12-30 (found and reviewed TXM's general device-security-property dispatcher: strict double-layer bounds checking, no bug; plus 5 more smaller handler-array entries)
+
+Decompiled the remaining handler-array entries from this batch. One of them
+(`FUN_fffffff01706980c`) is a significant, security-relevant find in its own right: **a general
+device-trust/security-mode boolean property dispatcher**, reused internally for named properties
+including `certificate-production-status`, `certificate-security-mode`,
+`effective-production-status-ap`, `effective-security-mode-ap`, `internal-use-only-unit`,
+`engineering-use-only-unit`, `factory-prerelease-global-trust`, `research-enabled`,
+`mix-n-match-prevention-status` (the one property whose boolean sense is deliberately inverted —
+confirmed correct, not a logic-inversion bug, by cross-checking its distinct code path), and
+`vmm-present`/`uses-avp-root-ca` (both already seen in the ECID-mismatch policy function reviewed
+earlier). 
+
+Confirmed **two independent layers of index validation**: an overall range check at the top
+(valid only for 5 through 34) that traps via an illegal-instruction exception for anything
+outside it, *and*, within that valid range, several specific index values (9, 10, 16, 17, and
+19–31) are explicitly routed to the exact same trap path as reserved/unused slots rather than
+falling through to a default property lookup. Both layers agree and neither has a gap. No bug.
+
+The remaining entries reviewed in this batch: a thin wrapper delegating to a shared helper; a
+64-byte all-zero/non-zero config-blob check with a correctly-bounded fixed-length loop; and two
+trivial stubs that just return a fixed error code (`0x2d`) for what are very likely reserved or
+not-applicable table slots. No bugs in any of them.
+
+This brings total handler-array coverage to roughly half of the ~21 entries, all reviewed clean.
