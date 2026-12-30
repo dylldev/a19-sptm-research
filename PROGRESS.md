@@ -3652,3 +3652,34 @@ region's bounds from being silently redefined once set. This is now the third op
 `CONFIGURE_SHAREDREGION` and `NEST_REGION`) found to touch this one shared-region bounds table,
 and clarifies the order they must run in: this "define bounds" step first, then
 `CONFIGURE_SHAREDREGION`, then `NEST_REGION`.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_REGISTER_CPU: boot-time exception-vector registration plus a full PAPT-alias integrity self-check before declaring a bootstrap milestone, no bug)
+
+Reviewed `SPTM_FUNCTIONID_REGISTER_CPU`'s real handler (`FUN_fffffff0270d2334`), verified via the
+dispatch table (matching the address already identified in an earlier pass, now properly
+reviewed). This fits its name reasonably well, unlike several of today's other finds: it
+registers the boot CPU's exception-vector-table base address (`vbar_el1`) with SPTM.
+
+Confirmed:
+- A bootstrap-stage gate (panics on an unexpected stage, same pattern used throughout SPTM's
+  one-time boot steps).
+- Validates the current exception-vector base address actually falls inside the expected
+  "BootKC-rx" PAPT range before trusting it — rejecting it otherwise rather than registering an
+  unchecked address.
+- Writes the validated address to a dedicated tracking slot and sets a system control bit with
+  correct instruction-barrier ordering around it.
+- **A genuine integrity self-check**: for every PAPT range flagged as an "alias" range, walks
+  every page in it and confirms the physical mapping recorded in SPTM's own bookkeeping still
+  matches what's actually programmed into the live page table entry — panicking immediately
+  ("has mismatched physical mapping" / "has mismatched PTE") on any discrepancy, before the system
+  is allowed to proceed.
+- Marks the new bootstrap stage reached with an explicit double-set guard, panicking
+  ("Attempted to announce bootstrap stage that has already been reached") if this step somehow
+  ran twice.
+
+No bug found. This is a disciplined, one-time boot-finalization step that actively re-verifies
+SPTM's own PAPT alias bookkeeping against the live page tables before trusting the system is
+ready to proceed — exactly the kind of self-check that would catch a corruption or a logic error
+earlier in boot before it could be exploited later.
