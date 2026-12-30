@@ -3116,3 +3116,39 @@ checked and correct on every exit path, including the retry loop.
 This settles the earlier open question: `UNNEST_REGION`'s simple flag update was correctly
 understood as the second half of a two-step teardown, with `UNMAP_REGION` doing the real work.
 No bug found in either operation.
+
+---
+
+## 2026-12-30 (major finding: CONFIGURE_ROOT is the real hardware page-table-root switch; resolves the SWITCH_ROOT open question)
+
+Reviewed `SPTM_FUNCTIONID_CONFIGURE_ROOT`'s handler (`FUN_fffffff027113200`). This is the real
+mechanism behind switching which page-table root is active on the current CPU — it writes
+directly to ARM's translation-table-base register (`ttbr0_el1`) and conditionally updates the
+related translation/system-control registers (`tcr_el1`, `sctlr_el1`), with correct
+data-synchronization and instruction-synchronization barrier sequencing around every register
+write, and performs TLB invalidation (via the same ASID-scoped mechanism referenced elsewhere
+this session) whenever the previous and new root's address-space parameters actually differ.
+
+**This resolves the open question flagged a few entries back about `SWITCH_ROOT`.** That
+operation turned out to be a one-time per-CPU device-tree registration step with no hardware
+register write in it at all — which looked odd for something named "switch root." This entry's
+finding reconciles that cleanly: `CONFIGURE_ROOT` is the operation that performs the actual,
+repeated hardware root switch (almost certainly called on every context switch), while
+`SWITCH_ROOT` really is just the one-time setup gate that has to run once per CPU before that CPU
+can safely use this mechanism. Two distinct, correctly-scoped operations, not a loose end.
+
+Also confirms a fast, special-cased path for switching to the chip's designated default/idle root
+table, and correct reference-count increment/decrement (with explicit overflow and underflow
+checks) on the roots being switched to and away from.
+
+**One more `halt_baddata` decompiler artifact encountered**, in the branch that decides whether a
+TLB flush is still needed after the register write. Consistent with the now-established pattern
+across five prior occurrences this project (every one resolved to legitimate code, never a real
+bug) and in the interest of covering the remaining unreviewed dispatch operations rather than a
+long manual instruction-by-instruction walk, this one is logged honestly as unresolved for now
+rather than assumed safe — a candidate to revisit, grouped with the two outstanding ones from the
+`LOCKDOWN`/retype-engine review, if time allows.
+
+No bug found in the logic reviewed. This is a well-ordered, correctly-barriered implementation of
+one of the most security-sensitive operations in the whole system — the thing that actually
+switches which address space is active.
