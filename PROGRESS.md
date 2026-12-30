@@ -2322,3 +2322,27 @@ mis-locked or only checked once.
 No bug found in either area. The CTRR-verification discipline specifically is worth keeping in
 mind for this project's broader goal: it's one more layer that would need its own independent
 flaw (not just a mistake in iBoot) to be bypassed.
+
+---
+
+## 2026-12-30 (Oh no, I spilled the coffee: correct the earlier "SK is a DART instance name" conclusion — SK is a real privileged domain)
+
+Followed up on a loose thread flagged a few entries back but not yet resolved: a string
+`sk_types_retype_out` found alongside `xnu_generic_retype_out` and `cpu_page_table_retype_out`
+suggested "SK" might be a genuine page/frame-ownership category, in tension with an earlier
+entry's conclusion that "SK" was probably just a DART (IOMMU) hardware-instance name.
+
+Found and decompiled the actual function this string names (`FUN_fffffff0270fc710`). It's a real,
+fully-formed retype-out handler — checks the frame's current type class, refuses to proceed if a
+write-exec reference is still outstanding on it, and correctly drops an associated reference count
+when retyping away from certain sub-types. It belongs in exactly the same family as the other
+named `_retype_out` handlers already confirmed this session. This settles the earlier confusion
+decisively: **"SK" is a genuine, privileged frame-ownership domain** (most likely "Secure Kernel,"
+matching the domain-registry table found earlier, which pairs each real domain with its own
+exception label), not a DART/IOMMU instance name. The earlier DART string match that suggested
+otherwise was almost certainly a coincidental, unrelated hit on the same two letters, not evidence
+about this domain at all.
+
+No bug found in the handler itself (same discipline as the other `_retype_out` functions: checks
+the type class, checks no outstanding privileged reference, then clears the right bit). This closes
+the naming question left open since the domain-registry discovery.
