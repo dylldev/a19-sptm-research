@@ -1878,3 +1878,58 @@ the raw instructions directly removed that ambiguity entirely. **No bug.** This 
 open thread from the entitlement-validation investigation; every structural check examined in
 that subsystem (type-tag matching, fail-closed defaults, duplicate/ordering rejection) has now
 been confirmed correct by direct evidence, not inference.
+
+---
+
+## 2026-12-30 (major: found and fully decompiled the real sptm_retype — the master function for every page-ownership change in the system)
+
+`sptm_retype()` has been referenced by name in panic strings since early in this project (e.g.
+"FTE %p should be held exclusive by sptm_retype()"), but its real code was never directly found
+and decompiled — until now: `FUN_fffffff02710a90c`.
+
+This is the single function that changes a physical memory page's **type** — its ownership and
+usage category (e.g. "this page now belongs to XNU as general memory," "this page is now a CPU
+page table," "this page is now a GPU/UAT table"). Every page-type transition in the entire system
+goes through this one gate. What it does, confirmed from real code:
+
+1. **Validates the request thoroughly before touching anything**: the physical address must be
+   frame-aligned and in the valid frame range; both the current and requested new type codes must
+   be in range; the frame must already be held exclusively (acquired) by the caller — if not,
+   it panics with exactly the message this project has seen referenced for years
+   (`"Frame expected to have been acquired has not been acquired"`); and the frame's *actual*
+   current type must match what the caller claims it is, unless the caller is a specially
+   privileged "domain 0xb" case.
+2. **Dispatches to per-type callback functions** — real code behind the `_retype_out` and
+   `_retype_in` name strings this project found many sessions ago (`xnu_generic_retype_out`,
+   `cpu_root_table_retype_in`, `sk_types_retype_out`, and so on): one callback runs for leaving
+   the old type, another for entering the new one, through function-pointer tables indexed by
+   type code.
+3. **Forces a full, Dekker-locked TLB invalidation whenever a page is leaving CPU-page-table
+   status** — the same careful, timeout-bounded invalidation sequence verified correct multiple
+   times elsewhere in this project, here specifically to guarantee no stale CPU translation can
+   survive a page being repurposed to something else (a classic, serious class of security bug if
+   skipped: reusing a page for a new purpose while an old mapping to it is still cached).
+4. **Selectively preserves or clears each piece of per-frame metadata** across the transition,
+   field by field, according to a per-type-pair bitmask — not a blanket copy, so metadata that
+   shouldn't carry over to a page's new purpose doesn't.
+5. **Updates the exact same shared central permission table** (`PTR_FUN_fffffff02701eee8`,
+   already confirmed this session to be used by both the GPU/UAT path and the generic DMA/IOMMU
+   permission path) when the new type requires DRAM-level permission tracking — confirming
+   `sptm_retype` is a *third* major consumer of that one central mechanism, reinforcing how
+   central it really is to this chip's whole security model.
+6. **Only releases the frame's exclusive lock at the very end**, after every step above has
+   completed — so no other caller can observe a frame in a half-transitioned state.
+
+**One honest, flagged limitation**: deep inside step 5, there's a compare-and-swap retry loop
+updating a 2-bit permission field in the SAPT bitmap, and Ghidra's decompiler could not
+reconstruct what happens immediately after a successful update — it hits
+`"WARNING: Bad instruction - Truncating control flow here"` / `halt_baddata()`, a genuine
+decompiler gap (consistent with a known Ghidra limitation already documented in this project's
+tooling notes), not a real crash in the shipped binary. What runs right after that successful CAS
+is **not yet confirmed** and is a good, concrete next step — likely either a normal loop-exit or
+a short epilogue Ghidra couldn't follow.
+
+This closes a years-old (in project-time) open hypothesis with real evidence, and the function
+overall shows the same careful, fail-closed, lock-ordered discipline found everywhere else in
+this codebase. No bug found in the parts that could be read; one small, precisely scoped gap
+flagged for follow-up rather than guessed past.
