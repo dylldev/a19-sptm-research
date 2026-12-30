@@ -2641,3 +2641,13 @@ check clearly exists in the design (the panic message proves it), but I have not
 its actual trigger condition is correct. Moving on to a fresh area rather than spending further
 budget chasing the exact branch here; worth a second look later with more targeted disassembly
 if time allows.
+
+---
+
+## 2026-12-30 (reviewed uat_retype_in: tight bounds check on the GPU allocation path, no bug)
+
+Reviewed `uat_retype_in` (`FUN_fffffff0270cbdac`), the allocation-side counterpart completing
+UAT/GPU coverage. Confirmed it requires the target type be exactly XNU_IOMMU (matching the type
+already established for UAT/GPU frames throughout this session) and restricts the incoming
+sub-type/permission value to a small, explicitly enumerated set of four valid values — anything
+else is rejected. Simple and correctly bounds-checked. No bug.
