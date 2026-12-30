@@ -3866,3 +3866,46 @@ single-raw-instruction stepping technique used earlier today for the PAC-signing
 which was not repeated here given the cost already established for that technique. Logged
 honestly as a likely-benign, not fully confirmed, resolution — left open rather than asserted.
 The single remaining `CONFIGURE_ROOT` `halt_baddata` artifact was not revisited in this pass.
+
+---
+
+## 2026-12-30 (TXM pivot: found TXM's own real Image4-monitor dispatch function for the first time, no name strings available but a log string led directly to it)
+
+Pivoted to TXM (the Trusted Execution Monitor / Image4 Code Signing Monitor), whose own dispatch
+mechanism has never been directly reviewed in this project before. Unlike SPTM, **TXM's release
+build has no debug name strings for its own operations at all** (confirmed: zero matches for
+`ENDPOINTID`, `TXM_ENDPOINT`, `TXM_FUNCTIONID`, or even the bare substring `ENDPOINT` anywhere in
+the binary). Its own internal runtime-helper imports from SPTM (`txm_runtime_log`,
+`txm_runtime_get_identifier_*`, `txm_runtime_alloc_type`, etc., confirmed in an earlier session)
+are a different thing entirely — functions TXM calls, not TXM's own operations.
+
+**Found the real dispatcher anyway, via one of TXM's own debug/log strings**: `"image4 dispatch:
+handler: %llu"`. Tracing its one cross-reference led straight to TXM's central dispatch function
+(`FUN_fffffff01703d2b8`), which switches on a caller-supplied operation index. Confirmed via full
+decompile:
+
+- Requires a function-table pointer to already be resolved (panics with the dispatch-log string
+  if not) and strictly validates the caller's input buffer size exactly matches what the specific
+  operation index expects — rejecting any size mismatch before touching the buffer.
+- **Operation indices 1 ("pin root") and 2 ("evaluate trust") are explicitly disabled on this
+  chip variant** ("not supported on this variant"), returning a fixed error code rather than
+  running — a deliberate, log-visible feature gate, not a bug.
+- **Operations 0, 3, and 4** each copy a fixed-size input (64, 44, and 8 bytes respectively) into
+  a local staging buffer and hand it off to the real underlying handler through the resolved
+  function-table pointer.
+- **Operation 5** is the most complex: it validates and registers *two separate* caller-supplied
+  memory regions, each checked for a non-zero length, page-aligned rounding that doesn't
+  overflow, a non-zero rounded size, and (checked separately from the arithmetic overflow check)
+  a page-aligned base address — before calling two internal registration helpers for each region,
+  calling the real operation, and **rolling back the registration of the regions if the real
+  operation call fails** (correct cleanup-on-failure discipline, not a resource leak).
+
+**One point flagged honestly as an open question, not a confirmed bug**: for operation index 6 or
+above, control falls through to the function's shared exit point without ever assigning the
+result variable `uVar2` within this call path — meaning the returned success/failure bit for an
+undefined opcode depends on whatever was already in that register, which the decompiler doesn't
+show being initialized on that path. Whether this is reachable at all depends on whether TXM's
+GXF-entry trampoline (not yet located) already bounds-checks the opcode before calling this
+dispatcher — if it does, this is dead, defensive code; if it doesn't, an attacker-controlled
+opcode ≥6 could produce a result derived from leftover register state rather than a defined value.
+Not yet resolved either way; next step is finding and reviewing that entry trampoline.
