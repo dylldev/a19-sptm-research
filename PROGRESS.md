@@ -3845,3 +3845,24 @@ of today's other reviewed functions could plausibly call.
 **No bugs found in any of the 5 previously-invisible operations.** This closes out the
 structural dispatch-table walk: every slot in the table, named and unnamed alike, has now been
 accounted for.
+
+---
+
+## 2026-12-30 (revisited the 2 outstanding LOCKDOWN halt_baddata artifacts: likely benign decompiler/trap-instruction confusion, not confirmed either way)
+
+Revisited the two `halt_baddata()` decompiler artifacts in `LOCKDOWN`'s SAPT update tail,
+flagged as deprioritized in an earlier session. Their context: both occur immediately after the
+"SAPT not bootstrapped" bootstrap check has already passed and a `DataSynchronizationBarrier`
+call, inside a success-path branch gated on `param_1 == 0`.
+
+This location is consistent with a common, intentional hardening pattern — a trap/illegal
+instruction deliberately placed right after a point the compiler or Apple's own tooling considers
+unreachable on the normal path, so that any corruption causing control flow to fall through there
+anyway hits a hard crash rather than continuing into unintended code — rather than a genuine logic
+bug. This matches how Ghidra tends to render such sentinel instructions ("Bad instruction -
+Truncating control flow here"). This is a plausible, reasoned interpretation based on where the
+artifacts sit, **not a confirmed finding**: getting a definitive answer would need the same
+single-raw-instruction stepping technique used earlier today for the PAC-signing investigation,
+which was not repeated here given the cost already established for that technique. Logged
+honestly as a likely-benign, not fully confirmed, resolution — left open rather than asserted.
+The single remaining `CONFIGURE_ROOT` `halt_baddata` artifact was not revisited in this pass.
