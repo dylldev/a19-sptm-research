@@ -182,3 +182,59 @@ segments/exports (likely much more informative given its small size and narrow p
 same for both `txm` variants, including diffing release vs. research to see what's disabled/
 relaxed in the research build (research variants typically have weaker enforcement — useful
 to understand the full protection even though the user's real device runs release).
+
+---
+
+## 2026-12-30 (SPTM binary analysis — real function names recovered)
+
+Unlike the kernelcache, the standalone `sptm.t8150.release.decompressed` binary is **not**
+symbol-stripped for its own internal functions — it has 2,591 strings including real C
+function names, assert messages, and even leaked internal source file paths. 564 procedures
+total.
+
+**Leaked Apple build path (from an assert string):**
+```
+/Library/Caches/com.apple.xbs/DA043924-204F-486E-9EC6-E67E4BE3EEE0/TemporaryDirectory.mLH893/Sources/SPTM/sptm/core/sptm_hibentry.c
+```
+Confirms the internal source tree: `Sources/SPTM/sptm/core/*.c` — matches public knowledge
+that SPTM ships as a standalone XBS (Apple's internal build system) project.
+
+**Real function names recovered (partial, by subsystem):**
+- Core/init: `sptm_init`, `sptm_register_cpu`, `sptm_resume_cpu`, `sptm_fixup`,
+  `sptm_slide_region`, `sptm_cpu_id`, `sptm_determine_kernel_ctrr`,
+  `sptm_init_txm_bootstrap_complete` (confirms SPTM bootstraps TXM, not the other way round)
+- UAT subsystem (likely "Unified Address Translation" or similar): `sptm_uat_init_state`,
+  `sptm_uat_map_table`, `sptm_uat_unmap_table`, `sptm_uat_map_continue`,
+  `sptm_uat_prepare_fw_unmap_begin/continue`, `sptm_uat_set_ctx_id`,
+  `sptm_uat_revoke_sapt_multipage`, `sptm_uat_get_info` — plus a matching
+  `SPTM_UAT_ENDPOINT_*` enum (these enum names are very likely the actual **gate-call dispatch
+  IDs** client code uses to invoke SPTM — i.e. this is effectively the SPTM syscall table by
+  name).
+- NVMe subsystem (DMA-related, real attack surface — SPTM validating NVMe page mappings):
+  `sptm_nvme_map_pages`, `sptm_nvme_unmap_pages`, `sptm_nvme_set_sq_entry`, and matching
+  `SPTM_NVME_ENDPOINTID_*` enum (MAP_PAGES, UNMAP_PAGES, ADMIN_QUEUE_REGS, IOSQ_REG, IOCQ_REG,
+  SHA_REG, SET_SQ_ENTRY, ENABLE_CG).
+- SART subsystem (Apple's "System Address Remap Table", an IOMMU-adjacent protection):
+  `sptm_sart_unmap_region` and `SPTM_SART_SET_STATE` / `MAP_REGION` / `UNMAP_REGION` enum.
+- Hibernation: `sptm_hib_begin`, `sptm_hib_hash_page`, `sptm_hib_hash_hibseg_page`,
+  `sptm_hib_finalize_sk`, `sptm_hib_finalize_image`, `sptm_hib_verify_hash_non_wired_page`,
+  `sptm_hib_verify_finalize_non_wired_hash`, `hib_sptm_panic_func`.
+- CPU tracing: `sptm_cputrace_start/stop`, `sptm_cputrace_va_frame_lock/unlock`,
+  `sptm_cputrace_va_init/deinit`, plus `SPTM_CPUTRACE_ENDPOINTID_*` enum.
+
+**Single most promising lead found so far — `sptm_retype`:** referenced in this assert
+string: `"%s: FTE %p should be held exclusive by sptm_retype()"`. FTE = Frame Table Entry, a
+core SPTM concept (every physical page has one, tracking its current type/ownership — kernel
+page, SPTM-internal, device-DMA target, etc). **Retyping a page's FTE while another path still
+holds a non-exclusive reference to it is exactly the bug class that has produced real, public
+PPL/SPTM-adjacent vulnerabilities before** (type-confusion via a race on the retype operation).
+This function is the natural starting point for real vulnerability research, not the boot/
+panic code explored earlier.
+
+**Other finding:** `sptm_init_txm_bootstrap_complete` confirms the boot order is SPTM first,
+then SPTM bootstraps TXM — useful for anyone tracing the full boot chain later.
+
+**Next step:** get `procedure_pseudo_code` for `sptm_retype` itself (need its address — search
+strings/procedures for the exact function, not just the assert referencing it) and read how it
+establishes/releases exclusivity on an FTE. This is real, substantive next work — not a dead
+end like the earlier panic-handler detour.
