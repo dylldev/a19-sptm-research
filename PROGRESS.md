@@ -2284,3 +2284,41 @@ No bug found. This closes the loop on the bootstrap-stage investigation from the
 entries: the stage-announcement mechanism, its one-way design, and the specific place where the
 stage this session was most concerned about gets announced have all now been directly read and
 confirmed to behave exactly as the architecture requires.
+
+---
+
+## 2026-12-30 (new thread: found SPTM's independent CTRR lock verification, and a prod-fuse-gated debug register difference that doesn't apply to retail devices)
+
+Dug into `sptm_bootstrap_early` (`FUN_fffffff0270f7ce4`), SPTM's massive core early-boot
+function (~2300 lines of decompiled code — reviewed via targeted search of its panic strings
+rather than line by line, given its size), and followed up on two specific, concrete leads found
+in it.
+
+**1. A production-fuse-gated debug register difference (found, but doesn't apply to a retail
+device)**: SPTM reads the device tree's `certificate-production-status` property very early in
+boot and stores it as a global flag (`DAT_fffffff0270ad010`). That flag is later used, in a
+different function handling core bring-up (`FUN_fffffff0270d0bc8`), to pick between two different
+values written to a debug-control system register — the non-production value has an extra
+`0xffff00` bit range set that the production value doesn't. This is a real, concrete difference
+in what debug/trace capability the hardware allows depending on fuse state. **This does not apply
+to the device this research is about**: a normal retail iPhone is production-fused, so it always
+takes the production-value path. Logged for completeness and because it answers a real structural
+question, not because it's a usable lead for this project's actual target device.
+
+**2. SPTM independently re-verifies that iBoot correctly locked CTRR (the real finding worth
+following up on)**: the same core-bring-up function contains a long, explicit sequence that reads
+back CTRR's own lock-status hardware registers — Configurable Text Read-only Region, the real
+mechanism that makes the kernel's executable code and read-only data physically unwritable once
+locked — and compares them against the region bounds SPTM itself recorded earlier, for multiple
+separate protected regions, panicking with messages like `"CTRR-A per-core register not locked by
+iBoot"` if anything doesn't match exactly. This confirms SPTM does **not** simply trust that iBoot
+set these protections up correctly; it independently re-checks the actual hardware lock state
+itself before continuing. CTRR has mattered in real past jailbreak research as the barrier that
+stops a kernel-memory write primitive from being used to patch live kernel code — this confirms
+SPTM treats verifying it as its own responsibility, not a trust boundary it accepts from iBoot
+unchecked, which is a meaningfully harder bar for any approach that depends on CTRR being
+mis-locked or only checked once.
+
+No bug found in either area. The CTRR-verification discipline specifically is worth keeping in
+mind for this project's broader goal: it's one more layer that would need its own independent
+flaw (not just a mistake in iBoot) to be bypassed.
