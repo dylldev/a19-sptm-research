@@ -1668,3 +1668,32 @@ of them, and every shared mechanism they rely on (the central permission table, 
 guards, the reference-count checks, the Dekker-locked invalidation sequence, the object lifecycle
 sentinel values) has been independently verified correct. This is the single largest, most
 thorough subsystem review completed in this project.
+
+---
+
+## 2026-12-30 (new thread: TXM's real entitlement-checking mechanism is a CBOR-based CoreEntitlements comparator)
+
+Traced TXM's actual entitlement verification down to real code for the first time this session:
+`FUN_fffffff017075e58`, reached via the `"CoreEntitlements: validation"` string. This is Apple's
+"CoreEntitlements" format — entitlements are encoded as a CBOR map, and this function walks that
+map looking for one specific key, then does a length-clamped byte comparison of its value against
+an expected value supplied by the caller.
+
+Confirmed fail-closed behavior at the entry gate (consistent with every other security check
+found in this project): if a "requires this check" flag bit on the caller-supplied descriptor
+isn't set, the function returns an error rather than silently treating the entitlement as
+present or absent. It also validates the CBOR container's own type tag before trusting its
+structure at all, and every parse failure along the way (bad key type, bad string-decode, length
+overflow in the loop counter) returns one of several distinct, specific nonzero error codes
+rather than falling through to a default "success" value.
+
+**Honest limit on this finding**: this is dense, numeric-exit-code-heavy parser code (the kind of
+logic that benefits far more from fuzzing than from manual line-by-line reading), and a full
+line-by-line audit of every branch for subtle parsing bugs (a classic source of real
+vulnerabilities in exactly this kind of code — CBOR/TLV decoders) is a substantially larger task
+than what's been done here. What's confirmed: the overall control flow is fail-closed and the
+major structural checks are present and correctly ordered. What's *not* claimed: that there is no
+subtle off-by-one, integer-overflow, or type-confusion bug hiding in one of the many narrow
+branches of this specific parser — that would need either much more careful manual work or real
+fuzzing against this exact binary, neither done here. Logged as a solid structural finding with
+this limit stated plainly, rather than an unqualified "no bug found."
