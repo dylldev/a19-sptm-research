@@ -814,3 +814,49 @@ blocked on a session restart. The CLI command going forward is:
 3. Re-verify the NVMe CAS-guard finding and the inlined-`sptm_retype` hypothesis against Ghidra's
    decompilation, now that a second, independent decompiler is available to cross-check Hopper's
    output where the two might disagree.
+
+---
+
+## 2026-12-30 (found the permission-decision function: DMA domains get a materially weaker check than CPU domains)
+
+Read the permission-function-pointer table at `0xfffffff02701eee8` directly (40-byte stride per
+domain, function pointer at offset +8) and decompiled the first real entry,
+`FUN_fffffff0270ffd9c(domain_id, physical_address)` — this is literally the function that decides
+what permission value (0-3) a domain gets for a page, which then gets CAS'd into the global 2-bit
+permission bitmap found in the previous entry. Two completely different code paths, selected by
+one config bit per domain (`DAT_fffffff0270ae278`, bit 3 of a per-domain byte):
+
+- **Path A (most domains, e.g. XNU/SK/CPU-side domains)**: a real, address-aware decision.
+  Special-cases domain `0x18` with a frame-type/attribute check granting RW for a specific state;
+  otherwise checks if the address is in a "reserved" set (deny, value 0); otherwise checks if the
+  address falls inside one of two specific ranges read from the UAT global structure (offsets
+  `+0x68`/`+0x70` and `+0x118`/`+0x120` — almost certainly "XNU's own memory" and a second special
+  region) — inside those, RW (value 1); everywhere else, the fallback is RO (value 3). This is a
+  real per-page, per-domain, address-range-driven policy.
+- **Path B (domains with that config bit set — this is almost certainly the path NVMe and other
+  DMA-capable/IOMMU-attached domains use)**: completely bypasses all of that. It reads *one byte*
+  from a flat per-domain table (`DAT_fffffff0270ae280[domain_id * 0x90]`), which must be exactly
+  `1` (RW) or `2` (RO) — anything else panics ("Allowed IOMMU permissions are neither RO nor RW").
+  The function's actual return is simply "is this domain's static config RW": no address range
+  check, no frame-state check, no reserved-region check — the physical address argument is not
+  even consulted in this branch.
+
+**Why this matters as a concrete attack-surface finding**: DMA/IOMMU-capable domains don't get
+the fine-grained, per-page policy that CPU-side domains get — they get a blanket "this whole
+domain is allowed RW DMA, or it isn't" decision from one static config byte, with no per-address
+sanity check inside this function at all (the earlier-found address-range and page-alignment
+checks in `sptm_nvme_map_pages` happen in the *caller*, not here — this function is the final
+permission gate right before the CAS, and for DMA domains it is address-blind). That means the
+entire security of a DMA mapping request reduces to two things: (1) is
+`DAT_fffffff0270ae280[domain_id*0x90]` correctly set to deny RW for domains that shouldn't have
+it, and (2) is the `domain_id` passed into this function actually trustworthy — if a caller could
+ever cause this permission check to run with the wrong/a more-privileged domain_id than the real
+caller, it would inherit that domain's static RW grant with no further per-address restriction
+inside this specific gate. That reframes the earlier NVMe lead concretely: the question isn't
+really "does `sptm_nvme_map_pages`'s own validation have a race," it's "can the domain_id that
+reaches this permission function ever be wrong, forged, or stale."
+
+**Next step**: find where domain_id is established for a dispatch call (tie this back to the
+dispatch-table/trampoline work from earlier — the domain_id checked here should be the same one
+the dispatch permission-bitmask gate already validates) and confirm it can't be influenced by the
+caller beyond what the dispatch table legitimately allows.
