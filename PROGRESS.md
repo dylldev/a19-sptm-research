@@ -5109,3 +5109,16 @@ This is the fifth time today that trusting the real ARM64 instructions over the 
 output changed the conclusion; no bug found, but the methodology lesson (never trust a SPTM/TXM
 decompile that looks suspiciously like "validate, toggle a register, return unchanged" without
 checking raw instructions) is now well and repeatedly established for this project.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_REGISTER_EXC_RETURN: a simple, correctly-guarded per-CPU lookup/accessor, not a registration with side effects; no bug)
+
+Confirmed `REGISTER_EXC_RETURN`'s real handler (`FUN_fffffff0270ced50`) via the dispatch-table-
+triple method. Despite the name, it performs no registration: it matches the given CPU identifier
+against the same fixed 6-slot per-CPU table structure seen in `SWITCH_ROOT` earlier today,
+panicking with an "unexpected" error if the identifier matches none of the slots, and otherwise
+returns a small value from a fixed offset in that CPU's struct — the same field confirmed earlier
+today to be checked for consistency inside SPTM's generic cross-domain dispatch engine. This
+reads as a simple, bounds-checked accessor used by other code to fetch a CPU's registered
+identity/generation value, not an operation with mutating side effects. No bug found.
