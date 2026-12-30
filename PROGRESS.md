@@ -2573,3 +2573,30 @@ frame can't be retyped away while *any* outstanding read-only reference exists e
 write/exec ones. Comprehensive, fail-closed coverage for both reference kinds.
 
 No bug found.
+
+---
+
+## 2026-12-30 (reviewed cpu_page_table_retype_out and xnu_generic_retype_out — completes full coverage of all 10 named retype_out handlers, no bug)
+
+Reviewed the last two previously-unreviewed `_retype_out` handlers:
+
+- **`cpu_page_table_retype_out`**: requires both `mapping_refcnt` and `nested_refcnt` be zero
+  before retyping a page-table frame away — the exact same pair of invariants already confirmed
+  in `sptm_drop_table_refcnts` earlier this session, now also enforced independently at the
+  retype boundary itself. Consistent, no bug.
+- **`xnu_generic_retype_out`**: the most heavily-used, most general handler, covering ordinary
+  XNU-owned memory. Confirmed an internal consistency check between two related reference counts
+  (the IOMMU-attributable portion of read references can never exceed the total read-reference
+  count — a sanity check against bookkeeping corruption between the two), confirmed the same
+  `write_exec_refcnt`-must-be-zero gate found in every other type-3 handler this session, and hit
+  one more occurrence of the `halt_baddata` decompiler-synthesis artifact already resolved twice
+  before. Checked it directly against the real ARM64 instructions rather than assuming the pattern
+  held a third time: confirmed it's a deliberate, legitimate panic call in the real code, not an
+  actual control-flow break.
+
+**This completes full, systematic coverage of all 10 named `_retype_out` handlers found in SPTM**
+(`uat`, `cpu_root_table`, `xnu_subpage_user_root_tables`, `xnu_iommu`, `xnu_tag_storage`,
+`cpu_page_table`, `xnu_generic`, `xnu_rozone`, `xnu_exec`, `sk_types`). No bug found in any of
+them. Every one enforces the correct fail-closed invariant for its own frame category before
+allowing a type transition, and every apparent decompiler gap hit along the way (four total this
+session) traced back to a tooling limitation, never a real one.
