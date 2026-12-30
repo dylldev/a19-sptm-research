@@ -4448,3 +4448,38 @@ profiles by UUID — but it isn't the Image4 dispatch entry gate being searched 
 continues; the lowest-address heuristic didn't pan out, so the next approach should look at
 special Mach-O load-command sections (entitlement/GXF-vector sections) rather than code address
 order.
+
+---
+
+## 2026-12-30 (major discovery: located TXM's real boot entry point via its Mach-O LC_UNIXTHREAD load command, confirming the UUID-allowlist function is a genuine early boot step)
+
+Found TXM's actual hardware-invoked entry point by reading its Mach-O load commands directly
+(not through Ghidra's code-address search, which doesn't see this kind of entry point) —
+confirming the binary has an **LC_UNIXTHREAD** command (the older, register-state style of Mach-O
+entry point used by firmware/monitor binaries instead of the usual `LC_MAIN`), decoded by hand
+from its raw bytes to recover the initial program counter: **`0xfffffff017084000`**, sitting
+inside a dedicated `__TEXT_BOOT_EXEC` Mach-O segment that is entirely separate from the normal
+`__TEXT_EXEC` code segment holding everything reviewed so far today.
+
+Decompiling this address confirms it is genuinely TXM's boot entry (Ghidra's own analysis labels
+it `entry`, independently corroborating the Mach-O metadata). It:
+- Branches to a separate resume/re-entry path based on a reserved ARM64 register (`x18`),
+  consistent with distinguishing a cold boot from a subsequent re-entry into TXM.
+- **On cold boot, validates that the caller-supplied stack pointer is page-aligned**, panicking
+  with a clear message (`"TXM [Panic]: provided stack is not page-aligned"`) if not — correct,
+  simple defensive validation of the one piece of untrusted input (the initial stack) a boot
+  vector like this receives.
+- Zeroes two small fields near the top of that stack page (plausible per-boot-session tracking
+  state) before proceeding.
+- Runs a short, fixed boot sequence of four calls, **the second of which is exactly the
+  "profile UUID allowlist" function found earlier today while searching for this entry point** —
+  confirming that function is a genuine, intended part of TXM's boot sequence (checking the
+  loaded firmware profile's UUID against a small hardcoded allowlist before continuing), not an
+  unrelated or out-of-place artifact.
+
+No bug in the entry function itself: the one real validation it performs (stack alignment) is
+correct and unconditionally enforced. This resolves the entry-point question left open since the
+first dispatcher entry was found today, though it is TXM's one-time *boot* vector rather than the
+per-call GXF gate used for repeated Image4 requests — the next step is checking the boot
+sequence's final call (`FUN_fffffff017033e50`) for where that per-call gate likely gets
+registered.
