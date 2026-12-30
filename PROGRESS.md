@@ -526,3 +526,51 @@ at boot time and don't exist in the file on disk — only the code that reads/wr
 **TXM analysis up next**: moving to `txm_runtime_alloc_type`/`dealloc_type` and the nonce
 functions (`set_nonce`/`roll_nonce`/`copy_nonce`) found earlier, to look at their logic directly
 rather than just their names.
+
+---
+
+## 2026-12-30 (correction: Hopper's decompiler is fine on real functions — found a strong concurrency lead in sptm_nvme_map_pages)
+
+**Correction to earlier entries**: I overstated it as "Hopper's decompiler can't be trusted"
+after several attempts landed on fragmented tiny panic-stub clusters. Those clusters really are
+a problem (confirmed independently 3+ times), but they're a specific failure mode — not a sign
+the decompiler is broken everywhere. Picking a real, properly-sized function (via resolving
+xrefs from a name string to its actual containing procedure, then checking its pseudocode is
+long/coherent before trusting it) worked fine here.
+
+Examined the real `sptm_nvme_map_pages` / `sptm_nvme_unmap_pages` implementation at
+`0xfffffff0270da784` (confirmed real: 252KB of coherent pseudocode, not a stub). Concrete
+findings:
+
+- **Lock-free, CAS-based synchronization.** The function repeatedly uses ARM64 atomic
+  compare-and-swap instructions (`casab`, `cas`, `caslb`) to acquire/release what looks like a
+  per-queue-entry state guard (search for `"state_guard_release"` string to see the release
+  path), rather than a normal lock. If a failure path is reached while a guard is held, or a
+  release can race with another CPU's acquire, that's a classic lock-free concurrency bug
+  surface — and SPTM runs on a multi-core system, so cross-core races are directly in scope.
+- **Physical address range + alignment validation**, done repeatedly for each page in a
+  multi-page list: every physical address is checked against two global bounds
+  (`qword_fffffff0270ae218`/`...ae220`, almost certainly SPTM's "this physical address actually
+  belongs to this device/DRAM" range) and against 4KB page alignment (`addr & 0xfff == 0`)
+  before use, panicking via `sub_fffffff027116418` on any violation.
+- **Chained multi-page list handling** (an SGL/PRP-list-like pattern: 1 page inline, 2 pages
+  inline, 3+ pages via a loop walking an indirect pointer list) — this is exactly the kind of
+  code where off-by-one errors in the chain-walking loop, or a page validated once but used
+  twice across iterations, have historically caused real DMA-remapping bugs in other IOMMU-like
+  code.
+- Confirms (by literal string use inside this same function) that `sptm_nvme_map_pages` and
+  `sptm_nvme_unmap_pages` are two branches/modes of one shared implementation, not fully
+  separate functions.
+
+**Why this is a strong lead:** this function takes addresses and counts that ultimately trace
+back to a caller (XNU or another domain) through the dispatch mechanism already mapped, performs
+its own validation, then manipulates a lock-free guarded data structure governing what physical
+memory an NVMe controller can DMA into. A race between the validation and the guarded update, or
+a gap in the chained-list validation for page N>1, would be a concrete path from "attacker
+controls some DMA-page arguments" to "NVMe can read/write physical memory it shouldn't" — one of
+the more promising, concrete bug classes found in this project so far, sitting alongside
+`sptm_retype`'s FTE-exclusivity issue and the dispatch-table lockdown timing question.
+
+**Next step:** map out the CAS guard's acquire/release pairs precisely (where exactly is it
+acquired before this validation runs, and released after) to see if there's a window where
+validation and use are not atomic with respect to the guard.
