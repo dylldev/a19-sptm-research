@@ -5139,3 +5139,31 @@ each fixup-chain page to a dedicated chain-walking helper with explicit starting
 pointers, and aggregates a "retry needed" status rather than ever silently dropping a failure.
 
 No bug found in this pass. Continuing the sweep.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_HIB_BEGIN: confirms a correctly-guarded hibernation-state transition with a feature-enable flag, address-range validation, and a state-guard double-check; no bug)
+
+Confirmed `HIB_BEGIN`'s real handler (`FUN_fffffff0270d83b0`) via the dispatch-table-triple
+method. It requires the hibernation feature to be explicitly enabled by a global flag, enforces
+a correct prior state value before proceeding, transitions through a temporary "in-progress"
+state value while delegating the real address-marking work to a helper, and verifies the state
+is still exactly what it set before committing the final state value — a "state guard" pattern
+consistent with the other guard mechanisms already confirmed safe throughout today's review. The
+target physical address is checked both for being within a legitimate memory range and for
+correct page alignment before being used. No bug found.
+
+### Started a systematic scan of every SPTM_FUNCTIONID's dispatch flags/handler
+
+While reviewing `IOFILTER_PROTECTED_WRITE`, found its dispatch-table entry is genuinely different
+from every other entry reviewed today: flags = `0x3` (every other entry seen today had flags =
+`0x0`) and handler = `0x0` (null) — meaning this specific operation has no real implementation on
+this chip build, unlike anything else found so far. Began tracing whether SPTM's top-level
+dispatcher checks for this before ever calling through the handler (found the boot-time entry
+point via the binary's own exported `__start` symbol, which turned out to be one-time EL2/boot
+setup, not the runtime call dispatcher — the real per-call entry is reached through the exception
+vector table and has not yet been located). To settle this more directly, kicked off a scan of
+every function ID's flags/handler pair to see whether other entries share the same `flags=3`/null
+pattern (which would indicate a known, designed "feature disabled on this chip" encoding that the
+dispatcher is expected to check) or whether `IOFILTER_PROTECTED_WRITE` is uniquely anomalous. This
+scan is still running; results and conclusions to follow in the next entry.
