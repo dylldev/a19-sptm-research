@@ -5007,3 +5007,31 @@ better understood as "register a CPU as eligible to use a given root, the first 
 similar naming-vs-literal-behavior gap to today's earlier `SIGN_USER_POINTER`/`AUTH_USER_POINTER`
 finding. No bug found; flagged for confirmation if a public Apple source ever clarifies the
 intended semantics of this call.
+
+---
+
+## 2026-12-30 (completed full review of SPTM_FUNCTIONID_NEST_REGION: confirms real shared-region-ID bounds checking and a race-consistency check on each nested entry; no bug found)
+
+Confirmed and fully reviewed `NEST_REGION`'s real handler (`FUN_fffffff0271128a8`) — the
+operation behind nesting one page-table region into another, the mechanism historically
+associated with shared-region/dyld-cache nesting confusion bugs on iOS, making this a
+high-value target.
+
+Confirmed real, meaningful guardrails:
+- Both the source and destination root page-table entries must carry the same "shared region ID"
+  byte, and that ID must not be the sentinel "unassigned" value (0xff) — panics otherwise with
+  `"Unexpected shared region ID"`.
+- The destination address range being nested must fall entirely within the specific bounds
+  registered for that exact shared-region ID (a dedicated bounds table keyed by ID) — rejecting
+  any attempt to nest outside the designated window for that region.
+- For each individual page-table entry being moved into the nest, the function re-reads it and
+  explicitly checks it still equals the value it read moments earlier before touching it
+  (`if (*puVar5 != uVar18) panic`) — a real time-of-check/time-of-use race guard, and each entry's
+  frame-type must match the exact nested-shared-region leaf type before being accepted.
+- The whole operation runs inside proper TLB-invalidation and memory/instruction barriers, and
+  every page-table structure's reference count is decremented in careful, correctly-ordered
+  cascades at the end, with the same panic-on-misuse double-release/overflow discipline already
+  confirmed safe throughout this project.
+
+**No bug found anywhere in `NEST_REGION`** after a complete read. Continuing the sweep of
+unreviewed function IDs next.
