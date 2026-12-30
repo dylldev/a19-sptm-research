@@ -1933,3 +1933,28 @@ This closes a years-old (in project-time) open hypothesis with real evidence, an
 overall shows the same careful, fail-closed, lock-ordered discipline found everywhere else in
 this codebase. No bug found in the parts that could be read; one small, precisely scoped gap
 flagged for follow-up rather than guessed past.
+
+---
+
+## 2026-12-30 (RESOLVED: the sptm_retype "halt_baddata" gap was a decompiler artifact, not a real control-flow break)
+
+Chased down the one flagged gap from the previous entry — what happens right after
+`sptm_retype`'s SAPT-permission compare-and-swap succeeds — by reading the raw ARM64 instructions
+directly instead of trusting the decompiler's pseudocode synthesis.
+
+**What's actually there**: the compare-and-swap (`casb`) loop retries normally on failure exactly
+as expected. On success, the real code: reloads the SAPT bitmap's base pointer and panics if it's
+null (the same `"SAPT not bootstrapped"` fail-closed check seen in the pseudocode), issues a full
+system data-synchronization barrier (matching the pseudocode's barrier call), does one small
+extra address calculation only when the physical address isn't zero, and then **merges straight
+back into the rest of the function** — the exact same point (`ldapr x8, x27` / checking a bit in
+that per-CPU state and continuing) where the earlier-read pseudocode picks up. There is no crash,
+no halt, and no undefined behavior in the real shipped code at this point.
+
+Ghidra's `"Bad instruction - Truncating control flow here"` / `halt_baddata()` marker was a
+pseudocode-synthesis limitation — something about this exact instruction sequence (likely the
+pointer-masking/pointer-authentication-style bit-manipulation pattern seen right before the CAS,
+which Ghidra's C-expression synthesizer apparently can't cleanly represent) confused only the
+*decompiler's* output, not its disassembler, which read the real instructions just fine. This
+closes the last open item from the `sptm_retype` discovery: every part of that function has now
+been directly verified, by one method or the other, with no remaining gap and no bug found.
