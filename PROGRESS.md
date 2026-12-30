@@ -1342,3 +1342,41 @@ is a well-defended subsystem. Remaining unreviewed in this family: `MAP_BEGIN`'s
 and `REVOKE_SAPT_MULTIPAGE` — the unmap/firmware-unmap pair is the most natural next target, since
 unmap paths are where a missing invalidate-before-reuse bug would most likely hide if one exists
 anywhere in this subsystem.
+
+---
+
+## 2026-12-30 (UNMAP_BEGIN/UNMAP_CONTINUE reviewed: correct unmap-then-invalidate ordering confirmed; one architecture asymmetry noted)
+
+Decompiled the real `UNMAP_BEGIN` (`FUN_fffffff0270c95d4`) and `UNMAP_CONTINUE`
+(`FUN_fffffff0270c8620`) handlers.
+
+**Architecture note, not a bug**: unlike `MAP_BEGIN`/`MAP_CONTINUE`, which are genuinely two
+separate steps the caller must invoke, `UNMAP_BEGIN` sets up its segment list, zeroes out stale
+scratch/output fields from any previous use of the state object (good hygiene — prevents an old
+operation's leftover data from leaking into a new one), sets the object to a distinct state value
+(`5`, not reusing `1`), and then **calls `UNMAP_CONTINUE` directly itself**, in the same
+invocation. So for this subsystem, "begin" and "continue" are not actually two caller-visible
+steps for unmap the way they are for map — the whole unmap always completes in one call from the
+caller's perspective, with `UNMAP_BEGIN` just being the setup wrapper around `UNMAP_CONTINUE`'s
+real work. This matters because it rules out the specific "stale replay of a half-finished begin"
+class of bug for unmap that the previous entry worried about — there's no window where an unmap
+is left half-done between two separate caller calls.
+
+**Correct unmap-then-invalidate ordering confirmed**: `UNMAP_CONTINUE` walks every segment and
+calls a per-page unmap helper (`FUN_fffffff0270c8090`) for each one *before* running the same
+cycle-counted, timeout-protected "Dekker gate"/"Dekker lock" TLB-invalidation sequence seen in
+`REMOVE_CTX_ID`. The whole sequence — clear every page's mapping, then invalidate — happens while
+the object's own state-guard is held, so no other caller using this same API can observe a
+"freed but still cached" window. This is the specific ordering that would need to be wrong for a
+stale-TLB use-after-unmap bug to exist here, and it isn't: unmap-before-invalidate is the correct
+order, and it's what the code does.
+
+**Status**: `MAP_BEGIN`/`MAP_CONTINUE`, `SET_CTX_ID`/`REMOVE_CTX_ID`, and now
+`UNMAP_BEGIN`/`UNMAP_CONTINUE` are all reviewed with no bug found. Remaining unreviewed in the
+UAT family: `INIT_STATE`/`DESTROY_STATE` (object lifecycle — worth checking that a destroyed
+object can't be reused without going through `INIT_STATE` again), `PREPARE_FW_UNMAP_BEGIN/_CONTINUE`
+(firmware-specific unmap path, possibly less hardened than the main path since firmware unmap is
+likely a rarer, more special-cased operation), `GET_INFO`, and `REVOKE_SAPT_MULTIPAGE`. Given how
+clean the core map/unmap/context-bind paths have turned out, `PREPARE_FW_UNMAP_*` — the one path
+that's structurally different from the rest — is the better next candidate than continuing to
+re-check already-solid code.
