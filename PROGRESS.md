@@ -1099,3 +1099,20 @@ per-CPU state field gets its value, which sits in the unreachable-by-static-anal
 code.
 
 Moving to other concrete, directly checkable threads for the rest of this session.
+
+---
+
+## 2026-12-30 (confirmed: TXM's nonce entitlements live in a real structured descriptor table)
+
+Checked where the `com.apple.private.img4.nonce.cryptex1.boot` entitlement string is actually
+referenced from. It isn't code (Ghidra confirms no function at that address) — it's one field of
+a **packed per-nonce-type descriptor table** in `__DATA`/`__TEXT` constant data, read directly:
+each entry bundles an entitlement-string pointer, a short embedded tag, and what looks like a
+nonce-type id and extra config fields/pointers, laid out back-to-back by nonce type (one entry
+seen with type id `1` at a 0x38-byte stride from its neighbor). This confirms concretely — from
+real data layout, not just inference — that TXM's nonce-entitlement checks aren't a chain of
+hardcoded if/else comparisons; they're a genuine data-driven table that the nonce-type-dispatch
+code (the `set_nonce`/`roll_nonce` functions already mapped) looks up by type id. Exact field
+semantics beyond "entitlement string + type id" aren't fully pinned down — a reasonable
+stopping point for this specific sub-thread; the security-relevant behavior (write-once digest,
+manifest-nonce comparison) is already independently confirmed in the functions examined earlier.
