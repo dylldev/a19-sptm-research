@@ -1697,3 +1697,37 @@ subtle off-by-one, integer-overflow, or type-confusion bug hiding in one of the 
 branches of this specific parser — that would need either much more careful manual work or real
 fuzzing against this exact binary, neither done here. Logged as a solid structural finding with
 this limit stated plainly, rather than an unqualified "no bug found."
+
+---
+
+## 2026-12-30 (deeper into the entitlement parser: it's a full recursive CBOR schema validator, confirmed fail-closed on unrecognized types)
+
+Went one level deeper into the entitlement-checking code from the previous entry, into
+`FUN_fffffff017076148` — this turned out to be much more than a simple value comparator. It's a
+**recursive CBOR type/schema validator**: given a value and a bitmask of which CBOR types are
+allowed for it, it dispatches on the value's actual CBOR major-type tag (boolean, integer, byte
+string, a specific tagged type at `0xc`, `true`/`false` literals, array, map, and one more tagged
+container type) and checks that tag against the corresponding allowed-type bit. For arrays, it
+recurses into every element, additionally enforcing that elements carry **distinct, unambiguous
+tag values** (rejecting duplicates with a dedicated error code `0xb0`) — the same
+duplicate/ambiguity defense already found one level up for map keys, now also applied inside
+arrays. For nested maps, it recurses straight back into the full map validator from the previous
+entry.
+
+**The single most important thing checked here, and confirmed correct**: the function's default
+return value, set once at the very top (`0xc1`), is a *failure* code, and every branch that
+encounters a CBOR type tag it doesn't specifically recognize falls through to that same default
+rather than to a success value. An entitlement value whose on-the-wire type doesn't match
+anything this function was built to understand is rejected, not silently accepted — which is
+exactly the failure mode (unknown-type-means-valid) that would turn a type-confusion bug into an
+entitlement bypass. That specific, most dangerous failure mode was checked for directly and ruled
+out.
+
+**Same honest limit as the previous entry applies, and more so here**: this function has over a
+dozen distinct branches, each tied to a specific bit position in the caller's permitted-type
+bitmask and a specific numeric CBOR tag value. Confirming that every single bit-to-tag mapping is
+exactly correct (not swapped, off-by-one, or missing a case) would need either exhaustive
+cross-referencing against every caller's bitmask construction, or fuzzing this exact function
+with crafted CBOR inputs — neither done here. What's confirmed is the macro-level property that
+matters most (fail-closed default), not a line-by-line proof that no individual type-tag case is
+subtly wrong.
