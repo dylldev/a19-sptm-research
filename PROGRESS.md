@@ -3480,3 +3480,24 @@ direct dispatch-table evidence. Given three consecutive misattributions today al
 the same weaker internal-debug-string-matching method (vs. the real dispatch-table byte read),
 every future `SPTM_FUNCTIONID_*` review in this project will rely exclusively on reading the
 actual dispatch table entry, with no exceptions.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_FIXUPS_COMPLETE: a fourth, correctly-attributed pointer-signing call site, no bug)
+
+Reviewed `SPTM_FUNCTIONID_FIXUPS_COMPLETE`'s handler (`FUN_fffffff02711486c`), verified via the
+real dispatch table this time. Its address is itself one of the three real `pacda` instruction
+locations found anywhere in the binary — correctly flagging it as pointer-signing-related before
+even decompiling it.
+
+Confirmed: after validating its flag parameter, the function disables interrupts (saving and
+restoring whatever the caller's previous interrupt state was, rather than assuming it), enables
+the same privileged alternate-signing-key control bit used by `SIGN_USER_POINTER` and
+`SET_SHARED_REGION`, immediately disables it again, restores interrupts, and returns its input
+pointer. As with the two earlier cases, the decompiler doesn't show the actual `pacda` instruction
+inline, but its real address is independently confirmed to fall inside this exact window.
+
+This fits its name well: "complete the fixups" plausibly means re-signing one pointer at a time as
+part of finishing a batch of kernelcache/boot-time pointer relocations, each call processing a
+single pointer. This is the fourth confirmed pointer-signing call site in the binary, all sharing
+the identical, disciplined interrupt-protected key-exposure pattern. No bug found.
