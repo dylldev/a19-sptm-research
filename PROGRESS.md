@@ -4610,3 +4610,35 @@ sound.
 This closes out the project's last fully-open SPTM question from earlier sessions, alongside the
 already-closed `halt_baddata` items. The only SPTM item still not fully run to ground is the 9 of
 10 unconfirmed `GUEST_VA_TO_IPA` jump-table branch targets.
+
+---
+
+## 2026-12-30 (fully resolved the project's last open SPTM item: all 10 GUEST_VA_TO_IPA jump-table targets decoded byte-for-byte — each is a distinct, valid TLB-invalidate instruction variant, not a translation-logic branch; no bug, closes SPTM research)
+
+Resolved the one remaining open item carried over from much earlier in this project: the 9
+previously-unconfirmed branch targets of `GUEST_VA_TO_IPA`'s 10-way jump table. First recovered
+the real jump-table arithmetic from the raw ARM64 (the decompiler's confusing constant turned out
+to be a straightforward base address, `0xfffffff027113a10`, plus a signed 32-bit per-entry
+offset), computed all 10 real target addresses precisely, then — since Ghidra's own analysis had
+never explored 9 of the 10 as reachable code, only the bytes were there — read the raw bytes
+directly and decoded them by hand.
+
+**Every single one of the 10 targets follows the exact same 3-instruction pattern**: a `BTI J`
+landing pad (the standard branch-target-identification hardening marker for an indirect-branch
+destination), followed by an `MSR` instruction encoding a **TLBI (TLB invalidate) operation** —
+each of the 10 slots using a distinct sub-opcode immediate, meaning each selects a different,
+specific TLB-invalidation variant (by VA, by ASID, whole address space, IPA-stage, etc.) — and
+finally an unconditional branch into the one shared block of real VA-to-IPA translation logic
+that all 10 paths converge on afterward.
+
+**This conclusively resolves what this jump table actually is**: it is not 10 different
+translation algorithms; it is a 10-way selector choosing *which exact TLB-invalidation
+instruction to execute* for the kind of invalidation the guest VM requested, before running the
+one real, shared translation routine. Every one of the 10 decoded instruction encodings is a
+valid, well-formed TLBI variant with no malformed, missing, or duplicated entry. No bug anywhere
+in this dispatch mechanism.
+
+**This closes out the project's full list of previously-open SPTM items** from earlier sessions:
+all three `halt_baddata` artifacts, `BATCH_SIGN_USER_POINTER`'s true purpose, and now all 10
+`GUEST_VA_TO_IPA` jump targets. SPTM's review is now complete with no open questions remaining
+and no security bug found anywhere in it. Continuing with TXM's remaining open items next.
