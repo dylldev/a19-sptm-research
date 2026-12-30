@@ -574,3 +574,35 @@ the more promising, concrete bug classes found in this project so far, sitting a
 **Next step:** map out the CAS guard's acquire/release pairs precisely (where exactly is it
 acquired before this validation runs, and released after) to see if there's a window where
 validation and use are not atomic with respect to the guard.
+
+---
+
+## 2026-12-30 (refining the NVMe lead: guard scope and a link back to sptm_retype)
+
+Paged further into `sptm_nvme_map_pages`'s pseudocode to pin down exactly when its CAS guard is
+held, rather than just noting that CAS exists.
+
+- **The guard is acquired (`casab`/`cas`) near the very top of the function, before any address
+  validation runs, and only released (`caslb`, the `"state_guard_release"` path) at the very end
+  of each branch, after the queue entry is fully updated.** So within a single call, validation
+  and commit happen while the guard is held — there is no obvious same-call window where a
+  validated-but-not-yet-committed page could be raced.
+- The guard is scoped **per queue-slot** (indexed by `r22`, derived from the low 16 bits of the
+  queue id argument), not global across the whole NVMe subsystem. Different queue slots are
+  deliberately not serialized against each other — a normal fine-grained-locking design choice,
+  not obviously a bug by itself, but it does mean the actual race surface (if any) is cross-core
+  contention on the SAME queue slot, or in the multi-page chain-walk logic itself, not a
+  missing-guard gap in this function.
+- **New cross-reference**: the very first atomic operation in this function (`casab w13, w9,
+  [x12]` comparing against `r8 | 0x3` or `r8 | 0x4`) looks like a frame-type claim check — the
+  same kind of compare-and-set-type-if-expected pattern that `sptm_retype`'s assert
+  ("FTE %p should be held exclusive by sptm_retype()") was warning about. This suggests
+  `sptm_nvme_map_pages` and `sptm_retype` may share the same underlying frame-type CAS primitive
+  rather than being unrelated code paths — worth checking directly once decompilation tooling is
+  better, since a bug in that one shared primitive would affect both.
+
+**Honest assessment:** this narrows, rather than kills, the NVMe lead. The single-call race
+window I first suspected looks well-guarded. The sharper remaining questions are (1) what
+exactly happens if two CPUs hit the SAME queue slot concurrently — is the guard's acquire itself
+free of a race, and (2) whether the shared frame-type CAS primitive (if `sptm_retype` really
+does reuse it) has the same property, or whether `sptm_retype`'s own path is weaker.
