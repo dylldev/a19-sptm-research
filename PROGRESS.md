@@ -4401,3 +4401,32 @@ correctly confirms the earlier "chained dispatch" hypothesis precisely, rather t
 an open question: stage 1 is the real entry point with a few extra special cases, and stage 2 (and
 presumably 3 and 4 after it) are its genuine fallthrough continuation, not parallel duplicates.
 No bug in either stage; this closes out the structural question raised in the previous entry.
+
+---
+
+## 2026-12-30 (completed the chip-identity property dispatch chain: the terminal stage proves every index either matches a named case or hits a deliberate, unconditional panic — no silent fallthrough anywhere in this chain, confirmed safe)
+
+Fully decompiled the terminal function in the chip-identity property chain
+(`FUN_fffffff017069f6c`, the final fallthrough target of every earlier stage). It handles exactly
+one more named index (0x11, reading a manifest field keyed `"love"` — an internal property name,
+not flagged as suspicious, just a short internal tag) and, for every other index that reaches
+this point, **calls an unconditional panic with no canary check guarding it** — meaning there is
+no code path through this entire multi-stage chain (stages reviewed over the last several
+entries) that can fall through all the way to the end without either matching a named index
+somewhere along the chain or deliberately halting. Combined with the reserved-index bitmask and
+explicit trap-goto patterns already confirmed in the earlier stages, this closes out the chip-
+identity property dispatch chain with a clean, positive result: **every possible index value is
+accounted for, and there is no unvalidated/undefined index that produces an unvalidated result.**
+
+This also sheds useful light on the still-open "opcode 6" question from the very first TXM
+dispatcher reviewed today (the public Image4 operation entry point, a different and separate
+dispatcher from this chip-identity chain) — it confirms that *this* style of careful, exhaustive
+index validation is TXM's general house style, which makes a true, unguarded uninitialized-return
+gap at the top-level dispatcher's opcode-6 fallthrough somewhat less likely in practice, though
+that specific function was structured differently (a plain switch rather than this chained-
+fallthrough style) and its exact behavior was not independently reconfirmed by this finding — the
+top-level dispatcher's opcode-6 question remains formally open, just contextualized by this
+broader pattern.
+
+This completes today's detailed review of TXM's handler-array entries and the chip-identity
+dispatch chain. No bug found in any of it.
