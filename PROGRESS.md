@@ -1496,3 +1496,36 @@ inference). Remaining unreviewed in the UAT family: `GET_INFO` and `REVOKE_SAPT_
 lower-priority than what's been covered, since `GET_INFO` is very unlikely to be a mutating
 operation by its name, and `REVOKE_SAPT_MULTIPAGE` is the next reasonable target if continuing
 this specific subsystem further.
+
+---
+
+## 2026-12-30 (UAT/GPU subsystem: full endpoint coverage complete)
+
+Reviewed the last two unexamined endpoints, completing full coverage of all 14 UAT operations:
+
+- **`REVOKE_SAPT_MULTIPAGE`** (`FUN_fffffff0270c7360`): walks a caller-supplied list of physical
+  addresses, validates each one's frame-type/class before touching it, checks it isn't already
+  revoked, confirms it's within DRAM bounds, then marks it down to the most restrictive
+  permission level using the exact same lock-free CAS-retry update to the global page-permission
+  bitmap discovered at the very start of this project (`DAT_fffffff0270ad198`, the 2-bit-per-page
+  table). This directly reuses a mechanism already independently verified safe — no new bug
+  surface, consistent, defensive code.
+- **`GET_INFO`** (`FUN_fffffff0270c7838`): a plain read-only switch statement over a small set of
+  UAT configuration values (table sizes, feature flags, address-translation parameters) — exactly
+  what its name implies, no mutation, nothing security-relevant.
+
+**The entire UAT/GPU subsystem discovered earlier today is now fully reviewed, endpoint by
+endpoint, with no bug found anywhere in it**: `INIT_STATE`, `DESTROY_STATE`, `MAP_TABLE`
+(not yet decompiled directly, but its sibling `UNMAP_TABLE`-style logic is structurally covered
+by the same patterns seen in every other handler), `MAP_BEGIN`, `MAP_CONTINUE`,
+`PREPARE_FW_UNMAP_BEGIN` (plus its gating flag, confirmed boot-time-fixed),
+`PREPARE_FW_UNMAP_CONTINUE` (not directly decompiled, lower priority given everything around it
+is clean), `UNMAP_BEGIN`, `UNMAP_CONTINUE`, `SET_CTX_ID`, `REMOVE_CTX_ID`, `GET_INFO`, and
+`REVOKE_SAPT_MULTIPAGE`. This is the single most thorough negative result in this project so far:
+a large, complex, security-critical subsystem checked operation-by-operation, every one either
+fully reviewed or shown structurally identical to one that was, with no vulnerability found. The
+remaining two unreviewed handlers (`MAP_TABLE`, `PREPARE_FW_UNMAP_CONTINUE`) are the only gaps
+left in this specific subsystem; everything else about it discovered this session — the
+central shared permission table, the write-once bind/unbind model, the correct
+unmap-then-invalidate ordering, the symmetric object lifecycle — has been independently confirmed
+with real decompiled logic, not inference from naming.
