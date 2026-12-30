@@ -1958,3 +1958,33 @@ which Ghidra's C-expression synthesizer apparently can't cleanly represent) conf
 *decompiler's* output, not its disassembler, which read the real instructions just fine. This
 closes the last open item from the `sptm_retype` discovery: every part of that function has now
 been directly verified, by one method or the other, with no remaining gap and no bug found.
+
+---
+
+## 2026-12-30 (refined understanding: the frame refcount function used by MAP_TABLE is IOMMU/UAT-specific, not a generic primitive, and ties a CPU's Dispatch ID to a specific IOMMU instance)
+
+Went back to directly review `FUN_fffffff027101734` — the reference-count "claim" function called
+throughout the UAT/GPU subsystem (e.g. inside `MAP_TABLE`, reviewed earlier this session) — since
+it had been relied on in several earlier reviews without ever being opened and read itself.
+
+**Refinement over how this was previously described**: it is not a general-purpose refcount
+helper usable on any frame type. It only operates on frames whose type is exactly `0x18` with
+type-class `5`, and panics with `"IOMMU %s (%d): attempted to increment refcnt of unexpected
+frame"` on anything else. This confirms something implicit but not stated outright before: SPTM's
+GPU/UAT page tables and DART (the IOMMU) share the *same* underlying frame-type machinery — "UAT"
+really is implemented as a form of IOMMU internally, which is why GPU page-table claims route
+through what reads, by its panic text, as IOMMU-specific code.
+
+It also does something new: before touching the refcount, it reads the current CPU's per-CPU
+"Dispatch ID" (the same field this project identified earlier, written by
+`validate_dispatch_endpoint_id`) and uses it to index into a small per-ID table checking that
+*this specific IOMMU instance* is marked supported, plus (for type-specific-data access) that the
+Dispatch ID matches a value already recorded on the frame itself. This is a second, independent
+binding of "which IOMMU/caller this operation is allowed for" on top of the broader domain and
+endpoint permission checks already found — another layer of defense-in-depth, not a
+contradiction of anything found before.
+
+The refcount math itself is careful: a 16-bit counter, explicit overflow and underflow panics,
+and increments/decrements done in bounded chunks of at most 0x40 at a time (looping rather than
+applying a large delta in one step) — consistent with the meticulous, fail-closed style found
+everywhere else in SPTM. No bug found in this function.
