@@ -785,3 +785,32 @@ they own a retype.
 
 Moving on to use this same working Ghidra CLI path on the NVMe permission-check function pointer
 table (`PTR_FUN_fffffff02701eee8`) and the SART subsystem next.
+
+---
+
+## 2026-12-30 (secondary confirmation + session status)
+
+Decompiled `FUN_fffffff02710002c` (the address->frame-table-entry resolver called during bootstrap
+finalize) with the now-working Ghidra CLI path. Confirms two separate handoff descriptor lists
+(`DAT_fffffff0270ad508`/`...ad510` and `DAT_fffffff0270ad50c`/`...ad518`) are walked independently
+— almost certainly one per originating domain (e.g. XNU's memory map vs. another domain's) — and
+that there's a per-core one-entry cache for this lookup, stored at a fixed offset (`0x17a8`) off a
+per-CPU base read from a system register, to avoid re-walking the list on repeated accesses to the
+same page. Secondary, confirming detail; not a new attack surface by itself.
+
+**Status at this point**: the Hopper blocker from earlier is resolved for good — Ghidra 12.2 (the
+version REA actually requires; the one originally configured, 12.1.4, was one release too old) is
+confirmed working via `rea`'s own CLI, independent of the MCP session, so this project is no longer
+blocked on a session restart. The CLI command going forward is:
+`GHIDRA_INSTALL_DIR=/opt/homebrew/opt/ghidra/libexec /Users/dylandg920/.npm/_npx/4f87c5cf25db1b49/node_modules/.bin/rea decompile <binary-path> <address> --provider ghidra --json`
+
+**Concrete next steps, in priority order:**
+1. Find the actual permission-value function behind `PTR_FUN_fffffff02701eee8[domain_id*5 + 1]`
+   (called during bootstrap finalize) to learn exactly what the 4 possible 2-bit permission states
+   mean and which domains get which page classes by default.
+2. Apply the same Ghidra CLI method to the SART subsystem (not yet examined at all) and to TXM's
+   `alloc_type`/`dealloc_type` (blocked earlier by Hopper's over-merge problem — Ghidra's per-call
+   addressing should not have that failure mode).
+3. Re-verify the NVMe CAS-guard finding and the inlined-`sptm_retype` hypothesis against Ghidra's
+   decompilation, now that a second, independent decompiler is available to cross-check Hopper's
+   output where the two might disagree.
