@@ -4327,3 +4327,43 @@ found between them.
 This function is large enough that a full line-by-line trace was not completed in this pass; the
 portion reviewed is consistent with everything else found today (careful validation, no bug).
 Fully tracing the remaining chained stages is the clear next step for a future session.
+
+---
+
+## 2026-12-30 (continued the large chip-identity dispatcher: confirmed a consistent buffer-size guard reused across many property names; no bug; end-of-day comprehensive status)
+
+Continued reading through the large chained property dispatcher. It covers many more named
+properties beyond those already logged: `boot-manifest-hash`, `lp-spih`, `apfs-preboot-uuid`,
+`cryptex1-certificate-format`, `secureboot-key-scheme`, and `cryptex1-key-scheme`. Every one of
+these variable-length property reads goes through the same guard before the result is copied
+onward — **a hard check that the returned value is no larger than 0x40 (64) bytes, panicking
+otherwise** — applied consistently and correctly every single time this pattern repeats. Combined
+with the POSIX-error-code sanity bound seen everywhere else in TXM today, this remains fully
+consistent with the careful, repeated-pattern discipline found throughout this whole research
+project. No bug found in the additional portion reviewed. The function is large enough that a
+complete, final line-by-line account was not finished in this session; what remains is logged
+honestly as open for a future pass rather than asserted as fully covered.
+
+### End-of-day comprehensive status (2026-12-30)
+
+**SPTM**: fully reviewed via direct dispatch-table verification. All originally-named operations
+checked; 3 real mislabeling mistakes found and honestly corrected; 5 completely hidden, unnamed
+dispatch-table operations discovered via a raw structural table walk and reviewed (resolving the
+long-standing open question of where the per-CPU exception-return tracking value gets written).
+No bug found anywhere in SPTM. A small number of items remain honestly open: the exact behavior
+of 9 of 10 `GUEST_VA_TO_IPA` jump-table branches, `BATCH_SIGN_USER_POINTER`'s true purpose, and 3
+`halt_baddata` decompiler artifacts (2 judged likely benign, 1 not yet revisited at all).
+
+**TXM**: its real Image4 dispatch entry point located (no debug names exist for it, unlike SPTM —
+found via a log string instead) and all 6 of its defined operations reviewed (one dead on this
+build, one implemented-but-unreachable); its nonce-subsystem primitives and boot-nonce manifest
+enforcement reviewed; its delegation to an external coreTrust implementation confirmed; a real
+manifest-tag/nonce-domain table mapped, with multiple genuine Apple Image4 tags confirmed by
+direct decode (BNCH, BORD, CEPO, CHIP); a general device-security-property dispatcher reviewed
+with confirmed double-layer reserved-index protection; and most of a large chained chip-identity
+property dispatcher reviewed. No bug found anywhere in TXM today. Open items: the true external
+entry gate (reached only indirectly, not yet located), the remainder of the large chained
+dispatcher, and the specific consequence of the dispatch-level opcode-6 fallthrough flagged
+earlier (register-content outcome not fully pinned down).
+
+Continuing research into these open items in the next working session.
