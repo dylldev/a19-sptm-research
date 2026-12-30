@@ -2412,3 +2412,29 @@ shouldn't) requires reading out the actual 16-bit value for every real type pair
 not just the code that applies whichever value is already there — that's a data-table dump task,
 not a decompile task, and hasn't been done yet. Logged honestly as still open rather than claiming
 a conclusion the pseudocode alone doesn't support.
+
+---
+
+## 2026-12-30 (RESOLVED: write_exec_refcnt cannot leak across a retype — confirmed by reading the actual table data, not just the code logic)
+
+Closed the open item from the last two entries by reading the real per-type metadata table out of
+the binary directly, rather than reasoning about it from code alone.
+
+Found three type indices (14, 15, and 16 — almost certainly kernel text, kext text, and a third
+exec-related variant) whose retype-out handler is exactly `xnu_exec_retype_out`. For all three,
+**bit 0xc of their metadata preserve-mask is 0** — meaning the byte at that offset, where
+`write_exec_refcnt` lives, is explicitly zeroed by the generic retype machinery itself whenever a
+frame leaves any of these exec types, regardless of what `xnu_exec_retype_out`'s own check already
+required.
+
+This means the protection here is doubled up: the handler itself refuses to let the retype happen
+at all unless the counter is already zero, and separately, the generic metadata-clearing table
+independently wipes that same byte to zero as part of the transition. Two independent mechanisms
+would both have to be wrong at once for a stale write-exec reference to survive a retype. Confirmed
+by reading the actual stored table values for the real type indices involved, not just by tracing
+the logic that reads them.
+
+**Conclusion**: no bug. This fully closes the `write_exec_refcnt` investigation opened three
+entries ago — the single most load-bearing counter protecting kernel code from being retyped out
+from under a still-writable mapping of it is protected by two independent, mutually reinforcing
+checks, both confirmed directly.
