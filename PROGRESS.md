@@ -3411,3 +3411,41 @@ pointer (`SIGN_USER_POINTER`) and batch (`SET_SHARED_REGION`) cases, verificatio
 protected code at all (confirmed earlier today), and `BATCH_SIGN_USER_POINTER`'s real purpose
 remains a genuinely separate, still-open question — it is not the batch-signing operation its
 name suggests.
+
+---
+
+## 2026-12-30 (second correction: CONDEMN_LEAF_TABLE/UNCONDEMN_LEAF_TABLE were also mislabeled; real SURT_FREE confirmed as the actual "uncondemn" caller, real UNCONDEMN_LEAF_TABLE is unrelated boot config)
+
+**A second honest correction, same root cause as the last one.** Directly verifying the real
+dispatch-table entries for `SPTM_FUNCTIONID_CONDEMN_LEAF_TABLE`,
+`SPTM_FUNCTIONID_UNCONDEMN_LEAF_TABLE`, and `SPTM_FUNCTIONID_SURT_FREE` (name pointer immediately
+followed by handler pointer, read directly as raw bytes) shows:
+
+- **`CONDEMN_LEAF_TABLE`'s real handler** (`FUN_fffffff02710e9f0`) is a one-line wrapper that
+  calls the shared bulk-PTE-validity-toggle engine (`FUN_fffffff02710e4c0`) with mode flag 0
+  ("condemn" mode: on the first entry that doesn't match its expected value, fails immediately,
+  no rollback).
+- **`SURT_FREE`'s real handler** (`FUN_fffffff02710e4b4`) calls the *same* shared engine with mode
+  flag 1 ("uncondemn" mode: rolls back already-cleared bits and returns a failure code on
+  mismatch, rather than failing immediately) — **this is the real caller of the "uncondemn"
+  behavior**, not a dedicated `UNCONDEMN_LEAF_TABLE` operation.
+- **The real `UNCONDEMN_LEAF_TABLE` handler** (`FUN_fffffff0270d8794`) turns out to be completely
+  unrelated to leaf tables at all: it checks a bootstrap-stage flag (panicking on an unexpected
+  stage) and, gated on two configuration flags, conditionally writes a single 4-byte value into a
+  fixed location — a small early-boot configuration write, not a page-table operation.
+
+**Correctly re-attributed**: the shared engine's content (verified by direct re-decompilation just
+now) matches what was already described in the earlier entry — concurrency-safe, checks each
+entry against its last-read value before changing it, rolls back on conflict in "uncondemn" mode
+rather than panicking. That description was accurate; only which `SPTM_FUNCTIONID_*` names
+actually call it was wrong. The real work:
+- `CONDEMN_LEAF_TABLE` really does mark an entire leaf table's PTEs invalid, strictly (any
+  mismatch is a hard failure).
+- `SURT_FREE` really does release a packed SURT slot, and as part of that, re-validates
+  (uncondemns) the slot's own PTEs using the same shared engine with rollback-on-conflict safety.
+- `UNCONDEMN_LEAF_TABLE`'s real job remains to be determined — it is not what this project assumed.
+
+No bug found in any of the actual code reviewed — only the FUNCTIONID-to-code attribution was
+wrong, now corrected with real dispatch-table evidence rather than string-matching. The earlier
+entries describing `sptm_leaf_table_condemn_op`'s logic can be read as correct for `CONDEMN` and
+`SURT_FREE`; the standalone `UNCONDEMN_LEAF_TABLE` operation itself remains genuinely unreviewed.
