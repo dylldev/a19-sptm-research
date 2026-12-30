@@ -2383,3 +2383,32 @@ reviewed at a high level before but not yet traced field-by-field for this speci
 **Next concrete step**: trace `sptm_retype()`'s per-type-pair FTE-metadata bitmask logic
 specifically for wherever it sets or clears the `write_exec_refcnt` field, to confirm the
 increment side has the same rigor as the release side just confirmed here.
+
+---
+
+## 2026-12-30 (found the mechanism behind write_exec_refcnt's increment side: a per-type-pair metadata preserve/clear table; exact byte-to-field match not fully pinned down)
+
+Followed up on the open item from the last entry: where does `write_exec_refcnt` actually get set
+(as opposed to just checked) during a retype?
+
+Found it: inside `sptm_retype()`'s core body (already reviewed earlier this session), there is a
+per-(old-type, new-type) bitmask table (`DAT_fffffff0270ae2b0`, one 16-bit entry per type-pair)
+that walks the type-specific metadata byte by byte — for each byte position, if that type-pair's
+bit is 0, the byte gets zeroed; if it's 1, the byte survives the retype unchanged. This is the
+real general mechanism, not something specific to one field — it's how SPTM decides, for every
+possible "frame used to be type X, now it's type Y" transition, exactly which pieces of old
+metadata carry over and which get wiped. Bit 0xc of this table lines up with the same byte offset
+(+0xc) where `write_exec_refcnt` was found living in `xnu_exec_retype_out`'s check.
+
+**What this confirms**: the increment/preservation of this counter across a retype isn't an
+ad-hoc, easy-to-get-wrong one-off — it's driven by the same centralized, declarative table that
+governs every other field for every other type transition, which is a more defensible design than
+scattered manual bookkeeping would be (one bug in one table entry is easier to audit than dozens
+of hand-written increment/decrement call sites). That's a meaningfully reassuring structural fact.
+
+**What's honestly not yet fully nailed down**: confirming no specific type-pair's table entry
+wrongly sets bit 0xc (letting a nonzero write-exec reference survive into a transition where it
+shouldn't) requires reading out the actual 16-bit value for every real type pair from this table,
+not just the code that applies whichever value is already there — that's a data-table dump task,
+not a decompile task, and hasn't been done yet. Logged honestly as still open rather than claiming
+a conclusion the pseudocode alone doesn't support.
