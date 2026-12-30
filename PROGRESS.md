@@ -1161,3 +1161,43 @@ across every entry/exit path, not just the common one.
 data; no specific function bodies examined yet. This is the strongest concrete next-session target
 identified in this project so far — a large, complex, stateful subsystem with an explicit
 resumable-operation pattern that hasn't been looked at line-by-line.
+
+---
+
+## 2026-12-30 (found the real UAT dispatch table and started on map_begin: explicit state-machine guard confirmed)
+
+Read the raw bytes right at the xref for the `SPTM_UAT_ENDPOINT_MAP_BEGIN` name string and found a
+clean, regular **dispatch table**: 24-byte entries, each holding a handler function pointer and a
+pointer to that endpoint's name string, in the exact same order as the endpoint name list found
+earlier (`INIT_STATE`, `DESTROY_STATE`, `MAP_TABLE`, `UNMAP_TABLE`, `MAP_BEGIN`, `MAP_CONTINUE`,
+...). This is the real jump table SPTM's UAT dispatch code (analogous to the domain dispatch
+handler mapped earlier) uses to route each operation to its handler.
+
+Resolved and started decompiling the real `MAP_BEGIN` handler (`FUN_fffffff0270c9f9c`) with
+Ghidra — large, real, substantial code (not a stub, not over-merged). Confirmed so far:
+
+- It resolves an opaque handle into a "map_data" structure via the same kind of resolver/type-tag
+  pattern seen elsewhere, then validates `current_segment <= num_segments`
+  ("Corrupted map_data, current segment greater than number of segments" — a direct consistency
+  check on state carried between calls, exactly where a resumable begin/continue design could go
+  wrong if an attacker could tamper with or replay stale state).
+- Checks that SAPT (the address-translation structure found in the earlier bootstrap-lockdown
+  entry) is bootstrapped before proceeding, re-using the same "SAPT not bootstrapped" panic.
+- **Confirmed an explicit state-machine guard on the operation object itself**: a state byte at a
+  fixed offset is checked for the value `1` (with a `DataMemoryBarrier` immediately before the
+  check — the barrier that matters for correctness on real hardware) and, only if so, is
+  transitioned to `2` before continuing; any other state takes a different path. This is the
+  actual mechanism — not just the string-implied `begin`/`continue` naming — enforcing that the
+  resumable operation object is in the right state before each step proceeds, which is exactly the
+  kind of check a stale-replay or out-of-order-call bug would need to defeat.
+- Segment-size/offset arithmetic is overflow-checked (explicit carry check on a page-size
+  multiplication before using the result) before any address math happens.
+
+**Not yet fully reviewed**: the function is long (likely 150-250+ lines) and only its first
+third has been read in detail so far; the remainder, and the matching `MAP_CONTINUE`,
+`UNMAP_BEGIN`/`UNMAP_CONTINUE`, and `PREPARE_FW_UNMAP_*` handlers, have not been examined. So far
+this looks like careful, correctly-guarded code — no bug found yet, but this is a genuinely
+promising area (the single most complex, most state-carrying subsystem in SPTM) and the natural
+next deep-dive target: specifically whether the state-field check/transition on every handler in
+this family is airtight against being called from two different paths concurrently, or against a
+`_BEGIN` being abandoned and a stale `_CONTINUE` being replayed later.
