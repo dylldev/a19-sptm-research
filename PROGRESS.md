@@ -3782,3 +3782,66 @@ meaning these are genuinely callable SPTM operations that were never given a
 of this project's string-search-based discovery methods, however careful. Their handler
 addresses: `0xfffffff0271158b8`, `0xfffffff0270d655c`, `0xfffffff027115474`,
 `0xfffffff027111a70`, and `0xfffffff0270cee1c`. Reviewing each now.
+
+---
+
+## 2026-12-30 (reviewed all 5 unnamed dispatch targets: no bugs, and one resolves the long-standing open REGISTER_EXC_RETURN write-side question)
+
+All 5 unnamed-but-callable dispatch slots found by the raw table walk have now been reviewed:
+
+**Slot 23 (`0xfffffff0271158b8`) — a guest stage-1 VA-to-physical-address translation helper.**
+Requires the caller to have already disabled interrupts (panics otherwise — a hard precondition,
+not a soft assumption), temporarily switches the live translation-regime context to a specific
+value, issues the real ARM hardware address-translate instruction (`AT_S1E1R`) to ask the MMU
+whether/where a guest virtual address translates, reads back the hardware's own answer register
+(`PAR_EL1`), returns the translated physical address on success or an explicit all-ones failure
+value on a translation fault, restores the original context, and calls into the already-reviewed
+`GUEST_DISPATCH`/`GUEST_EXIT` combined handler. No bug — this is very likely one of the 10
+per-level branch targets behind `GUEST_VA_TO_IPA`'s jump table that was left unresolved earlier
+today.
+
+**Slot 29 (`0xfffffff0270d655c`) — the REAL start of the hibernation sequence, resolving the
+earlier `REGISTER_EXC_RETURN` open question.** Requires the hibernation state machine to be at
+state 0 (not state 8, which `HIB_BEGIN` requires — meaning this is an earlier, separate entry
+point than `HIB_BEGIN`, not the same step). Validates a feature flag and that hibernation segments
+are actually configured (panicking with an honest "Hibernation is supported, but there's no
+hibernation segments. That shouldn't be possible." if not). Processes a batch of scratch I/O
+buffer pages with correct type and reference-count-overflow checks, clears a dirty/used tracking
+bitmap across the whole physical memory range, begins a fresh SHA hashing context for the
+hibernation image, and — **this is the piece that answers an open question logged in an earlier
+session** — captures the current CPU's exception-return tracking value into the exact same
+per-CPU slot (`+0x1628`) that `SPTM_FUNCTIONID_REGISTER_EXC_RETURN` was earlier found to only read
+back, never write. This confirms where that value actually gets set: once, here, at the start of
+a hibernation cycle. The function then calls into XNU's own hibernation-start hook
+(`SK_HIB_start()`, panicking on a nonzero error return) before transitioning the state machine
+forward. No bug found — correct overflow checks, a genuine configuration sanity check, and
+correct state-machine sequencing throughout.
+
+**Slot 34 (`0xfffffff027115474`) — the real callable "untag" entry point for the PAPT
+tag/untag engine.** A thin wrapper validating its flags parameter, then delegating to the same
+shared engine (`FUN_fffffff027114cc8`) already fully reviewed under `TAG_PAPT_MULTIPAGE`. This is
+most likely the actual way `UNTAG_PAPT_MULTIPAGE` is reached in practice — its own named dispatch
+slot is null, but this anonymous slot sits right next to it in the table and reuses the identical
+engine. No bug (already covered by the earlier engine review).
+
+**Slot 38 (`0xfffffff027111a70`) — the real step that finally associates a process's address
+space with an already-configured shared region.** Requires a per-shared-region lock (same
+lock-field pattern as the earlier `UNMAP_DISJOINT` bounds-definition step), requires the target
+shared region to already be in the fully "configured" state (state 3, the end state
+`UNMAP_DISJOINT`'s sequence reaches), and includes a clean double-use guard — refuses to proceed
+if the destination structure already has a shared-region ID assigned. Correctly increments a
+bounded reference count (overflow-checked, bound `0xfff8`) and releases both structures' guards
+correctly on every path. No bug. This completes the full shared-region lifecycle picture:
+define bounds (`UNMAP_DISJOINT`) → establish the master mapping (`CONFIGURE_SHAREDREGION`) →
+associate a process (this step) → nest into that process's own address space (`NEST_REGION`).
+
+**Slot 49 (`0xfffffff0270cee1c`) — a validated per-CPU scratch-page lookup.** Bounds-checks the
+requested CPU index, cross-checks that the stored logical CPU ID at that slot actually matches
+the index being used (an internal self-consistency check against table corruption), requires the
+CPU's scratch page to be marked as configured (panicking "Scratch page not configured" otherwise),
+and only then returns the stored pointer. No bug — this looks like a small internal helper several
+of today's other reviewed functions could plausibly call.
+
+**No bugs found in any of the 5 previously-invisible operations.** This closes out the
+structural dispatch-table walk: every slot in the table, named and unnamed alike, has now been
+accounted for.
