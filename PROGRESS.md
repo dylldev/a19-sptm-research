@@ -2042,3 +2042,41 @@ This closes the page-table reference-counting investigation opened a couple of e
 the normal path (`sptm_drop_table_refcnts` itself) and its one special-case exception path have
 now been directly reviewed, and both correctly guard against the classic "table freed while still
 reachable" bug class that has mattered in real past jailbreaks.
+
+---
+
+## 2026-12-30 (major: found and reviewed SPTM's core generic page-mapping function for the first time in this project)
+
+Found `FUN_fffffff02710d184` while tracing callers of `sptm_drop_table_refcnts`. This is SPTM's
+real, generic CPU page-table mapping operation — the function that actually installs a new
+virtual-to-physical mapping into a page table, used for ordinary CPU memory (not the GPU/UAT or
+DART-specific paths already covered). Despite being the single most central operation in the
+whole system, this had never been directly found and reviewed anywhere in this project before
+now.
+
+Confirmed, from real code:
+
+1. **Takes a proper reader/writer lock on the root page table** before doing anything (a
+   reader-count-style guard distinct from, but conceptually similar to, the locking seen in the
+   GPU/UAT subsystem), and releases it with matching balance checks on every exit path, cascading
+   the release up through child, parent, and — for one specific two-level root-table type —
+   grandparent, panicking (`"rw_guard_release_shared"`) on any imbalance.
+2. **Enforces a dedicated virtual-address boundary check for the comm-page region** (the small,
+   special shared memory page the kernel exposes to every process) — a mapping request can't
+   straddle or collide with that reserved window, computed from the root table's own recorded
+   comm-page bounds rather than a hardcoded constant.
+3. **Correctly detects an attempt to map over an already-populated slot** (double-mapping) partway
+   through installing a batch of page-table entries, and — critically — on that error path it
+   calls the exact `sptm_drop_table_refcnts` function reviewed two entries ago to properly undo
+   the parent/child reference increments it had just taken, before returning an "already mapped"
+   error. This confirms the function doesn't leak a reference count on this failure path, which
+   is exactly the kind of accounting mistake that could eventually lead to a table being treated
+   as unreferenced while it's still in use, or vice versa.
+4. **Reuses the same increment logic verified in the last two entries** (both the simple
+   class-1/class-2 counter bump, and the dual-direction helper for type `0x17`) when linking a
+   freshly-faulted-in child table into the hierarchy, with the same overflow checks already
+   confirmed correct.
+
+No bug found in this pass. This single discovery ties together several things reviewed earlier
+this session (the lock discipline, the refcount primitives, the drop-table-refcnts rollback) into
+their real, central point of use, rather than leaving them as isolated pieces.
