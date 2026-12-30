@@ -1402,3 +1402,29 @@ writers), but this specific one has not been directly confirmed the same way. Wo
 future session, since "does a boot-time-only hardware-capability flag ever get set from reachable
 code" is exactly the kind of question this project should answer definitively rather than assume
 by pattern-matching to other flags.
+
+---
+
+## 2026-12-30 (closing the SART cross-domain removal question: no ownership check in the function itself, consistent with the general boot-time permission model)
+
+Re-confirmed with Ghidra (matches the earlier Hopper-based finding exactly): `sart_remove_region_hw`
+finds the region to remove purely by address+size match against the stored table — there is no
+domain-id, owner-id, or ticket/token check inside this function itself. This was flagged as an
+open question earlier in the project: can one domain remove a SART region that a different domain
+added?
+
+Didn't get a fully traced answer this session — tracing SART's own endpoint registration back to
+its caller-permission bits turned out to require decompiling a very large lifecycle function that
+didn't resolve cleanly through the available tooling. But this session did establish, independently
+and repeatedly, a strong general pattern for *every* piece of access-control-relevant
+configuration examined in SPTM: the main dispatch mechanism's caller-type permission bits, the
+GPU/DMA domain's RW-or-nothing config table (confirmed zero runtime writers across 9 separate
+references), and the context-ID capability model all gate access at the point a request enters
+SPTM — through the single generic domain-dispatch permission check mapped early in this project
+— rather than inside each individual operation. Given that consistent architecture, the most
+likely answer is that SART's remove-region endpoint is gated the same way: whichever domain(s)
+are allowed to call it at all is decided once, at dispatch-table registration time, not by
+anything `sart_remove_region_hw` itself checks. This is a reasoned inference from a now
+well-supported pattern, not a directly traced proof for SART specifically — flagged honestly as
+such, and left as a good target for a future session with fresh budget for the large lifecycle
+function that blocked a direct check.
