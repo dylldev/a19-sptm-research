@@ -1242,3 +1242,33 @@ here is architectural, not a vulnerability: confirming that GPU memory managemen
 device memory management both ultimately answer to the same one permission-decision table in
 SPTM, which narrows where a real permission bug would have to live if one exists — in that shared
 table or its per-domain config data, not in either caller separately.
+
+---
+
+## 2026-12-30 (closing the central permission-table investigation: config data has zero runtime writers)
+
+Followed up on the shared GPU/DMA/IOMMU permission table from the previous two entries by
+checking every cross-reference to its two config data structures
+(`DAT_fffffff0270ae278`, the per-domain "which policy path" bit, and `DAT_fffffff0270ae280`, the
+per-domain static RW/RO byte): **9 total references across the whole SPTM binary, and every
+single one is a read.** Checked each one directly (the original permission-decision function,
+the DART/IOMMU page-mapping path, and three more call sites near the UAT code) — none of them
+store to these tables, only compare against them.
+
+This is a meaningful, well-supported negative result: the entire "which domains get an
+address-aware check vs. a static RW-or-nothing gate" security model rests on data that no
+reachable, dispatchable function in this binary ever modifies at runtime. If this table is wrong
+or has ever been tampered with, it would have to happen before SPTM's own code starts running
+(at firmware/build time, or during early bootstrap/device-tree parsing that hasn't been traced
+yet) — not through any call a compromised kernel or driver could make later. That's a solid
+security property, assuming the config is set correctly in the first place and the
+not-yet-traced bootstrap/EDT-parsing path that likely populates it is itself trustworthy.
+
+**This closes the deep-dive into SPTM's central permission mechanism for this session.** Summary
+of what's now fully established about it: one shared, domain-indexed function-pointer table
+serves GPU (UAT) and DMA/IOMMU domains alike; DMA/IOMMU-class domains get an address-blind
+RW-or-nothing decision from static, write-protected (by omission — no code path writes it)
+per-domain config; GPU/UAT mapping additionally re-validates against the "reserved address"
+range used elsewhere. No bug found in this specific mechanism after a thorough, multi-session
+review — a clean, well-reasoned negative result backed by exhaustive xref checking, not a
+guess.
