@@ -3932,3 +3932,39 @@ reviewed today. **Left honestly open**: whether that unlocated entry gate valida
 index before ever reaching the dispatcher reviewed in the previous entry — which is the detail
 that would resolve whether an opcode of 6 or higher is reachable with attacker-controlled input,
 or is dead defensive code. Not asserted either way.
+
+---
+
+## 2026-12-30 (confirmed via raw instructions: TXM's "operation 5" is dead/unreachable code on this build, and operation index >= 6 skips the normal result-computation block entirely)
+
+Resolved the open question from the last two entries with real raw-instruction evidence rather
+than guesswork, by reading the dispatcher's actual ARM64 instructions.
+
+**Confirmed: the function-table lookup genuinely uses the caller's raw opcode value as its
+index** (verified directly: no `mov x0, ...` sets up a different argument before the `bl` to the
+resolver — x0 still holds the original, untouched opcode parameter at that call). Reading the
+7-entry function table directly shows real, non-null handlers at indices 0, 3, 4, and 6, but
+**null entries at indices 1, 2, and 5**.
+
+**This means operation index 5 — the one with the careful two-region memory validation and
+rollback-on-failure logic described two entries back — is dead code on this build.** Any caller
+requesting opcode 5 resolves a null function pointer and hits the dispatcher's own top-level
+panic ("image4 dispatch: handler: %llu") before that validation code can ever run. This isn't a
+vulnerability — if anything it means a more complex code path is completely inert here — but it
+corrects the earlier description of operation 5 as something that actually executes on this
+build; it does not.
+
+**Also confirmed via the raw instructions: for an operation index of 6 or higher that still
+passes the resolver's own `< 7` bound (i.e., exactly index 6, since the table's only other
+non-null, in-range slot), the dispatcher's switch body has no case for it and jumps directly to
+the function's shared exit point — bypassing the normal `uVar4 = 0; if (uVar2 != 0) uVar4 = 5;`
+result-computation block entirely.** The real ARM64 code at that shared label only performs the
+function's stack-canary integrity check before returning; it does not independently re-compute a
+result. Whether the register holding the return value on that specific path reliably carries a
+benign, deterministic value (for instance, the untouched original opcode parameter, which this
+session's raw-instruction read makes a plausible but not yet proven explanation) or something
+else was not fully pinned down in this pass — doing so with certainty would need tracing every
+assignment to that specific register along this exact path, which was not completed here. Logged
+honestly as a real, instruction-confirmed code-path oddity (operation index 6's real handler is
+resolved but never invoked by this dispatcher) with its precise consequence left open rather than
+asserted as exploitable or asserted as harmless.
