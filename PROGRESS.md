@@ -238,3 +238,33 @@ then SPTM bootstraps TXM — useful for anyone tracing the full boot chain later
 strings/procedures for the exact function, not just the assert referencing it) and read how it
 establishes/releases exclusivity on an FTE. This is real, substantive next work — not a dead
 end like the earlier panic-handler detour.
+
+---
+
+## 2026-12-30 (sptm_retype hunt — hit Hopper's real limit)
+
+Tried to find the actual `sptm_retype` logic (not just its name string). Findings:
+
+- The binary exports exactly ONE symbol: `_start`. Every function name we've found
+  (`sptm_retype`, `sptm_init`, etc.) exists only as a string literal used for logging/asserts
+  — there is no symbol table entry to jump straight to any of them.
+- Following xrefs to the `"sptm_retype"` string and to nearby addresses only led to tiny
+  (1–3 instruction) outlined "print an assert/log message" stub functions, not the real logic.
+  This binary's compiler aggressively outlines every assert's cold path into its own separate
+  machine-code function, so Hopper's automatic function boundaries are heavily fragmented
+  around real logic — each fragment looks like a dead end on its own.
+- The `SPTM_FUNCTIONID_RETYPE` / `TXM_TO_SPTM_ENDPOINTID_RETYPE` enum-name strings have ZERO
+  xrefs at all. This is a structural limitation, not a missed step: these strings are read via
+  table-indexed addressing (`base + id*8`), which Hopper's static string-xref analysis does not
+  capture (it only reliably catches direct ADRP+ADD literal loads, not indexed table access).
+  No further manual Hopper querying will fix this.
+
+**Conclusion: this specific task (locating the real `sptm_retype` dispatch logic and its gate
+table) genuinely needs a tool with real control-flow-graph analysis and cross-reference
+tracking that handles indexed/computed addressing — i.e. Ghidra, not more manual Hopper
+address-hopping.** This isn't a "try harder in Hopper" situation; it's a tooling limit.
+
+**What IS usable right now without Ghidra:** the full list of real subsystem function names
+and gate-call enums already recovered in the previous log entry (UAT, NVMe, SART, hibernation,
+cputrace) — those came from plain string search, which worked fine. The dispatch mechanics and
+the actual `sptm_retype`/FTE-exclusivity logic remain unexamined pending better tooling.
