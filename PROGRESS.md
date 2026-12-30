@@ -2621,3 +2621,23 @@ No bug found. This completes the DMA/IOMMU pairing started earlier this session:
 allocation side (stream-ID and cache-attribute bounds checking, found here) and the release side
 (reference-count draining and instance-ID validation, found in `xnu_iommu_retype_out`) are now
 confirmed correct for frames handed to non-GPU DMA hardware.
+
+---
+
+## 2026-12-30 (xnu_tag_storage_retype_in: confirmed a real bounds-check exists, exact calling path not fully traced — honest limitation, not a finding either way)
+
+Tried to review `xnu_tag_storage_retype_in`, the allocation-side counterpart to
+`xnu_tag_storage_retype_out` reviewed earlier. The address found decompiles to a bare,
+unconditional panic call whose message names `sptm_first_tag_storage_paddr` and
+`sptm_last_tag_storage_paddr` — confirming a real physical-address-range bounds check exists for
+this operation — but with no visible condition guarding it in that same function, and no direct
+caller reference found pointing to it. This strongly suggests the actual bounds comparison lives
+in a separate piece of code that reaches this panic through an indirect or tail branch my tools
+didn't resolve as a normal call edge, rather than this being a genuine always-fires trap like
+`xnu_subpage_user_root_tables_retype_out` was.
+
+Logging this honestly as a tooling limitation rather than a conclusion either way: the bounds
+check clearly exists in the design (the panic message proves it), but I have not yet confirmed
+its actual trigger condition is correct. Moving on to a fresh area rather than spending further
+budget chasing the exact branch here; worth a second look later with more targeted disassembly
+if time allows.
