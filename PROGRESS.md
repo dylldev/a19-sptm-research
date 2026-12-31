@@ -6404,3 +6404,36 @@ This is a reasonable stopping point for today on this thread: the mode-transitio
 (`svc` with magic x16 values) is a genuinely interesting, newly-identified piece of TXM's design,
 but connecting it fully to the two remaining documented failure cases needs the panic-ID table
 mapped first — a clean, well-defined next step rather than an open-ended one.
+
+---
+
+## 2026-12-30 (significant clarification: the thread-launch mechanism lives in a boot-only code segment and has NO static callers anywhere in the binary)
+
+Checked the Mach-O segment layout around the functions traced today and found something that
+reframes the whole thread-management investigation: `FUN_fffffff017084060` (the parameter-copy
+step) sits at the exact start of a segment named `__bootcode`, and the four `svc`-based mode-
+transition trampolines found right after it fall inside that same `__bootcode` segment and the
+adjoining `__TEXT_BOOT_EXEC` segment — both clearly boot-time-only regions by name, distinct from
+the always-resident `__text`/`__TEXT_EXEC` segments the rest of TXM's runtime code lives in.
+
+Separately, confirmed that the top-level `entry` function itself (and both of the two
+still-missing panic strings, "already in use" / "cannot be resumed") have **zero static callers
+anywhere in the binary** — a direct raw-bytes search for a pointer to either string's address
+found nothing at all, and Ghidra's own call-graph analysis shows no caller for `entry` either.
+
+Put together, this means: this subsystem's real reachability cannot be settled by static
+cross-reference analysis the way most of today's other findings were — it is either (a) called
+only once during TXM's own boot sequence, via a path outside what this disassembler's static
+analysis tracks, or (b) reached through the same kind of indirect/cross-domain dispatch mechanism
+that defeated the SPTM per-call dispatcher search earlier today. Either way, this is the same
+*category* of open question as that earlier SPTM dispatcher thread, not a new one — both are
+genuinely unresolved because this toolset's static analysis has a real limit at exactly this kind
+of indirect entry point, not because the logic inside is flawed. No bypass claim can honestly be
+made here either way without first confirming whether this code can run after boot at all.
+
+This closes today's thread-management investigation with an honest, specific characterization
+rather than an open-ended "needs more digging": the open question is now "is `__bootcode`/
+`__TEXT_BOOT_EXEC` actually unmapped or disabled after boot completes," which is a concrete,
+answerable question for a future session (checking TXM's boot-completion code for whether it
+explicitly revokes execute permission on these segments, a known hardening pattern on Apple
+platforms) rather than continued blind tracing.
