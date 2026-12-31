@@ -8549,3 +8549,30 @@ numeric type codes only; matching them to real meaning (XNU-owned, SPTM-private,
 etc.) is the natural next step, likely achievable by cross-referencing which numeric type code
 each of today's already-identified special functions (like the retype handler, the DART/NVMe
 frame-type checks from earlier sessions, etc.) actually operates on.
+
+---
+
+## 2026-12-31 (Resolved why types 1-10 show zero legal transitions: they have real, assigned handlers (not null/unused slots) but are deliberately locked -- likely the actual "post-boot lockdown" mechanism this project has asked about across several sessions)
+
+Double-checked the raw (unresolved) function-pointer bytes for frame-table entries 0-11 directly
+from the file, to rule out "these are just empty/unused slots that my scan missed because their
+pointer field is zero." They are **not** empty — every one of types 1 through 10 has a real,
+valid, non-zero encoded function pointer in its table entry (the same shared default-handler
+pair that most types use, confirmed by comparing raw bytes, not just resolved addresses).
+
+So the correct reading is: **types 1 through 10 have a working retype handler assigned, but
+their transition-legality bitmap is deliberately all-zero — meaning no code path in SPTM is
+ever allowed to retype a frame away from one of these types, permanently, by design, not by
+omission.** Type 0 (all-ones bitmap, can become anything) is almost certainly the generic
+"free/untyped" starting state.
+
+**This is very plausibly the actual mechanism behind the long-standing "post-boot lockdown"
+question** raised in earlier sessions (whether SPTM/TXM-owned memory becomes permanently fixed
+after boot) — not a missing feature or something to find elsewhere, but this exact bitmap: a
+small set of frame types (1-10) that, once assigned, can never be changed again for the
+lifetime of the system. This reframes that old open question as **answered, with a concrete
+mechanism**, rather than still open. No flaw found — this is deliberate, fail-closed hardening,
+consistent with everything else examined tonight. Matching types 1-10 to their real meaning
+(which one is XNU-owned RAM, which is SPTM's own code, etc.) is the natural follow-up, likely
+achievable by finding what frame types other already-read functions (the DART/NVMe checks,
+the retype callers from earlier sessions) actually pass as arguments.
