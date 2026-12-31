@@ -5520,3 +5520,24 @@ itself (`FUN_fffffff0270d6374`) was not independently audited for timing-safety 
 remains a minor open item for a future deeper look, though SPTM's hash check here is validating
 firmware-controlled hibernation-image integrity rather than a secret, so timing side-channels are
 unlikely to be meaningful here. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_HIB_FINALIZE_NON_WIRED: a genuine validated physical-memory write primitive for hibernation-image patching; checks look sound, but flagging as worth a second look given its power)
+
+Confirmed `HIB_FINALIZE_NON_WIRED`'s real handler (`FUN_fffffff0270f09f8`) via the dispatch-table-
+triple method. This is a real "write N bytes at a validated physical address" primitive used to
+patch the hibernation image during resume: it restricts the write size to exactly 1, 2, 4, or 8
+bytes, requires the address to be aligned to that size, looks up the address in a PAPT-aware
+range table (same style as `CPU_ID`/`SLIDE_REGION`), looks up a second, finer-grained per-page
+table to confirm the specific byte range being written falls within a declared valid sub-range of
+that page, and only then performs the actual store (dispatching to a 1/2/4/8-byte write based on
+a population-count/leading-zero computation on the size). On the surface this is a genuine,
+powerful write primitive, so — unlike most operations reviewed today — getting its bounds checks
+wrong would matter a great deal. The checks shown are internally consistent and look sound (size
+whitelist, alignment, two-level range validation before the write), but given how much is riding
+on this one function being airtight, it is flagged here explicitly as a good candidate for a
+dedicated, even more careful second pass later (in particular, confirming the two lookup tables
+themselves can't be manipulated by anything reachable from outside SPTM, and that the per-page
+sub-range table's bounds can't be raced or confused) rather than being marked fully cleared like
+most of today's other reviews.
