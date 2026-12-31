@@ -9148,3 +9148,39 @@ the actual entitlement check and see whether every domain's authorization is equ
 or whether one of the 23 is weaker than the rest -- exactly the kind of per-type inconsistency
 that would constitute a real finding. This is the clear, concrete next step and the most
 promising thread of the entire session.
+
+---
+
+## 2026-12-31 (CORRECTION: the 23-entry table is TXM's generic manifest-scope/node registry, not a dedicated "nonce domain" authorization table -- "nonce domain" is one property name found inside it, not the table's purpose. Retracing the real roll-nonce code is still open.)
+
+Dug one level deeper into the 23-entry table from the previous entry, and the picture needs an
+honest correction. Decompiled the 8 "per-record callback" function pointers directly: every one
+of them is an identical, generic trampoline stub (same code shape, just reading a different
+fixed byte offset such as `+0x90`, `+0x98`, `+0xc8`, `+0xd0`) that all read from **one single
+shared global struct** (`FUN_fffffff01706fa08()` always returns the same fixed address,
+`0xfffffff01702d3a0` -- not a different struct per domain as I assumed). That address turned out
+to be the literal string `"TXM"` found in the earlier scan, which I had tentatively flagged as
+possibly the table's own header -- now confirmed as something else entirely:
+
+Found TXM's real boot/init function (`FUN_fffffff01706f87c`), which sets up the actual Apple
+Image4 device-tree manifest nodes `/chosen`, `/product`, `/defaults`,
+`/chosen/manifest-properties`, and `/chosen/asmb`, then registers a node of its own tagged
+`"TXM"` via `FUN_fffffff01706cec0(&PTR_s_TXM_...)`. **This means the 23-entry table is TXM's
+generic manifest-scope/node registry** -- each entry names one real, named trust scope
+(`AP|Global`, `AP|PDI`, `AP|DDI`, `AP|SRDP`, the `Cryptex1|*` variants, `Software|FF00/01/06`,
+the `Diavlo` entries) that Image4 manifest properties can be addressed under, each wired through
+the same generic get/set-property dispatch interface -- not a dedicated per-domain
+nonce-authorization table as the previous entry claimed. `"nonce domain"` is a real property
+*name* that shows up tagged to at least one of these node records (`AP|PDI`), not the name or
+purpose of the table itself.
+
+**Retracting the stronger claim from the previous entry** that this table is "the actual
+anti-replay mechanism the whole project has been searching for" -- it's a real, newly-mapped
+piece of TXM's manifest-validation architecture (genuinely new ground truth, and the 23 node
+names and generic dispatch pattern stand), but it is infrastructure the nonce system is built
+on top of, not the nonce authorization logic itself. The real "not entitled to roll nonce"
+check, and the `txm_runtime_roll_nonce` / `txm_runtime_set_nonce` / `txm_runtime_copy_nonce`
+functions, are still unlocated -- this is exactly the kind of self-correction the project's
+ground-truth rule exists for, logged honestly rather than left to stand. Continuing to look for
+where the actual "AP|PDI"-tagged nonce-domain property value feeds into an entitlement check,
+since that's still the most direct path to the real mechanism.
