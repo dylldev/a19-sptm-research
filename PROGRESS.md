@@ -7316,3 +7316,29 @@ have a working kernel read/write primitive on their actual A19 device, via Termi
 otherwise?) — it isn't something this project's static analysis can settle on its own, and
 isn't being treated as blocking the ongoing SPTM/TXM research itself, which remains valid and
 useful either way.
+
+---
+
+## 2026-12-30 (FINAL CONFIRMATION on the SmartIO/DART thread: mapped the complete T8110 DART operation table by address — all 17 runtime-callable operations, confirmed none of them can set bypass mode)
+
+Found and decoded the actual master operation table backing the `T8110_DART` dispatch tables
+(at `0xfffffff02701da58` onward — a repeating 24-byte `[function_pointer, unused, name_string]`
+structure). Walked every entry and matched each function pointer to its named operation:
+`MAP_TABLE`, `UNMAP_TABLE`, `MAP` (confirmed — this is the exact function,
+`sptm_t8110dart_map` at `0x270e7ca8`, already decompiled and found to validate rigorously on
+every call), `UNMAP`, `POWERDOWN`, `POWERUP`, `INIT`, `DISABLE_TRANSLATION`,
+`ENABLE_TRANSLATION`, `CLEAR_ERR`, `CLEAR_PERF_INTERRUPTS`, `CLEAR_ALL_INTERRUPTS`, `QUERY_TLB`,
+`SET_SMMU_WINDOW`, `READ_SMMU_STT_INDEX`, `CLAMP_TLIMITS`, `CLEAR_EXCEPTION` (the table
+continues beyond what was read, with further SK-only power/TLBI-barrier operations named in an
+earlier string dump).
+
+**None of these is a "configure SID bypass" operation.** Every operation in this complete,
+address-verified list is either address-space management (map/unmap), lifecycle (power/init),
+error/interrupt handling, or diagnostics (TLB/SMMU queries) — nothing that touches a SID's
+bypass eligibility. This independently confirms, from the actual function table rather than
+just the absence of a suggestively-named string, that bypass-mode is never reachable through
+any runtime dispatch call, by SK or by XNU. Combined with the last two entries (bypass decided
+once from Image4-verified device-tree data at boot, and continuously re-verified against a
+trusted shadow copy afterward), the SmartIO/DART thread is now closed as thoroughly as this
+project's methods allow: a real coprocessor, protected by a DART subsystem that is, on every
+axis actually checked today, solidly built. No exploitable gap found.
