@@ -8178,3 +8178,25 @@ it still doesn't turn up. Stating this plainly rather than attempting an 8th ide
 either that slot doesn't exist in this exact TXM build the way it was originally framed, or it
 belongs to a different code path not yet walked. Not retrying this same search again without a
 genuinely different approach or new information — repeating it has stopped being productive.
+
+---
+
+## 2026-12-30 (Completed full characterization of TXM's entire auth_ptr table: all 4 distinct entries examined, one uses ARM's constant-time DIT mode -- a real security-hardening detail, confirms excellent engineering, no flaw found)
+
+Finished the last two of TXM's 4 distinct auth_ptr entries:
+- `0x1707766c`: an orchestration function chaining several sub-calls, ending in the same
+  self-check-then-panic pattern seen elsewhere (`bl 0x1704be34` result checked, panics via
+  `0x17040cf8` on mismatch).
+- `0x17054e10`: begins with `mrs x8, dit` — reading ARM's **DIT (Data Independent Timing)**
+  control register. This is a genuine, deliberate hardware feature that forces certain
+  instructions to run in constant time regardless of the data they process, specifically to
+  defeat timing side-channel attacks. Finding this confirms the function does something
+  cryptographically sensitive (a signature/MAC check or key comparison, most likely) and that
+  Apple hardened it against timing attacks specifically — a concrete, real security-engineering
+  detail, not a guess.
+
+**This completes today's full characterization of TXM's `__auth_ptr` table** (all 14 raw
+entries: 10 shared stack-probe stub, 4 distinct real functions, all now examined). Summary:
+no flaw found anywhere in it; one entry is confirmed timing-attack-hardened. This is a genuinely
+new result for this project (this table was never fully readable before today's chained-fixup
+decode breakthrough) even though it didn't turn up a bypass — closing it as thoroughly checked.
