@@ -9184,3 +9184,37 @@ functions, are still unlocated -- this is exactly the kind of self-correction th
 ground-truth rule exists for, logged honestly rather than left to stand. Continuing to look for
 where the actual "AP|PDI"-tagged nonce-domain property value feeds into an entitlement check,
 since that's still the most direct path to the real mechanism.
+
+---
+
+## 2026-12-31 (Found the real domain-ID lookup function and a genuinely new descriptor: "LocalPolicy_AntiReplayNone", gated behind a device-mode check -- concrete and traced, with an honest reachability caveat)
+
+Found the actual function that resolves a numeric domain ID to one of the manifest-scope
+descriptor records from the last two entries (`FUN_fffffff01706d560`, reached via the only xref
+to the table's base address). This is a real switch-style lookup over small integer IDs:
+`0`->`AP`/`AP|Global` (conditional), `2`->`AP|SubsequentStage`, `5`->`AP|PDI`, `6`->`AP|DDI`,
+`7`->`AP|SRDP` (conditional), `9`->`Ap|EphemeralDiavlo` (conditional), `10`->`Ap|PersistentDiavlo`
+(conditional), `0x100`-`0x10f` -> an indirect jump table (not yet resolved), `0x200`->
+`Software|FF00`, `0x201`->`Software|FF01`, `0x202`->`Software|FF06` (conditional), and
+**`0x301`-> a descriptor I had not found before: `"LocalPolicy_AntiReplayNone"`** (conditional).
+
+That name is directly, explicitly about disabling anti-replay protection for a local policy --
+exactly the kind of thing this project has been looking for. Traced its gate precisely: domains
+`7`, `9`, `10`, `0x202`, and `0x301` are only returned if a shared device-mode value equals a
+specific constant (`7` needs `2`; the rest, `0x301` included, need `1`). That mode value comes
+from the exact same generic global-struct trampoline pattern found in the last two entries
+(`FUN_fffffff01707204c()`, which is itself just `(*(TXM_global+0x20))()`) -- **and in the static
+compiled image, that field is null, so the compiled-in default/fallback value is `2`, not `1`**.
+That means `AntiReplayNone` (mode `1`) is NOT the default/fallback state; it requires something
+else to set the device's mode to `1` at runtime first.
+
+Given the string cluster this all sits next to (`"research mode"` was found right alongside
+`"nonce domain"` two entries ago), the far more likely reading is that mode `1` = Apple's
+official Research-Mode/SRD (Security Research Device Program) state, which Apple only enables
+on specially provisioned, Apple-signed Research devices -- not something a normal consumer
+iPhone 17 can set itself into from software. **Honest conclusion, not further speculation**:
+`LocalPolicy_AntiReplayNone` is real and now precisely located, but on a normal retail device it
+is very likely unreachable without an Apple-signed Research-mode credential, which is a much
+bigger, separate question (and one this project has no lead on). Not yet done: resolving the
+`0x100-0x10f` indirect jump table (16 more IDs, unexplored) and finding exactly what sets the
+device-mode field to confirm there is truly no software-only path to value `1`.
