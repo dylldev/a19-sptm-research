@@ -9036,3 +9036,29 @@ result -- it means the practical path forward is either continuing to audit the 
 ~108 unaudited operations for the one place this discipline slips, or looking at interactions
 *between* operations (race conditions, TOCTOU windows between separate calls) rather than bugs
 within any single one, since every individual function examined has been solid on its own.
+
+---
+
+## 2026-12-31 (Checked for a cross-call frame-locking race window: none exists. Acquire/use/release all happen atomically inside one hypercall via a proper ARM exclusive-monitor primitive, not as separate public operations)
+
+Followed up on the "look for races between calls, since every single function is individually
+solid" idea from the last entry. Found the real `frame_acquire`/`frame_release` logic (named by
+their own debug strings, source file `sptm_types.c`): acquisition happens in exactly one shared
+internal helper (`FUN_fffffff0270fe6f8`), called synchronously from inside every operation that
+needs it (map, unmap, retype, etc.) -- not exposed as its own separate public hypercall. That
+helper uses a proper ARM64 load-acquire/store-release exclusive-monitor sequence (not a plain
+read-modify-write), with the same overflow-bound and "already being freed" state checks seen
+elsewhere, and release happens at the matching point before the same hypercall returns.
+
+**Conclusion: there is no cross-call TOCTOU window in SPTM's locking model at this level** --
+a caller can never "acquire" a frame in one hypercall and "use" it in a later, separate one,
+because acquire and release are both internal, single-call-scoped operations. This closes off
+that specific line of attack as examined and not fruitful, same honesty standard as other
+closed threads tonight.
+
+**Pivoting strategy for the remainder of tonight**: SPTM itself has now had six major functions
+read in full depth with zero flaws found, consistently excellent engineering. TXM, by contrast,
+is where tonight's one real concrete finding (the 25-UUID developer-authorization exemption)
+came from, and it's a much smaller binary. Switching focus back to TXM to look for other
+similar policy-level findings there, rather than continuing to grind through SPTM's remaining
+~108 unnamed operations one at a time with diminishing odds of finding anything SPTM-side.
