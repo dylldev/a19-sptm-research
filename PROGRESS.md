@@ -7510,3 +7510,20 @@ likely fix. If REA's tool doesn't support multi-image analysis directly, the fal
 check `sharedcache`'s own exports/symbols for the resolved handler implementations by name
 (e.g. a demangled symbol matching `MemoryUpcallsPrivateHandler`) and cross-reference manually.
 Logging this precisely so it isn't retried pointlessly next session.
+
+---
+
+## 2026-12-30 (precise lead: confirmed the real upcall-handler protocols live in the `XnuProxyComponents` Swift module, inside `sharedcache`)
+
+Quick plain-`strings` check (faster than full Ghidra auto-analysis on a 21.9MB shared cache,
+which timed out once already) found the actual Swift-mangled protocol descriptor symbols:
+`$s18XnuProxyComponents27MemoryUpcallsPrivateHandlerP` and
+`$s18XnuProxyComponents28StorageUpcallsPrivateHandlerP` — confirming these upcall-handler
+protocols are declared in a Swift module named **`XnuProxyComponents`**, and that the real
+implementation code is inside `sharedcache`, not `roottask`. This is the precise, named target
+for next session's continuation of this thread: load `sharedcache` in Ghidra specifically (budget
+more analysis time than the 150s that timed out today, since it's a large multi-image file) and
+locate the concrete witness-table functions behind `MemoryUpcallsPrivateHandler` and
+`StorageUpcallsPrivateHandler` — those are the two most security-relevant ones (crossing the
+XNU/Exclave boundary for memory and storage operations) to check first for a missing
+capability/domain check.
