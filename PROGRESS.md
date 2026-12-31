@@ -7991,3 +7991,27 @@ Next step: decompile the function pointers in a few records to see what they act
 try to work out the selector-hash algorithm (or just inspect each referenced function's body
 for memory-management-looking code) to identify which record is the real
 `MemoryUpcallsPrivateHandler` entry.
+
+---
+
+## 2026-12-30 (Decompiled the first Tightbeam VT entry: it's a generic Swift dynamic-dispatch trampoline, not domain-specific code -- identifying the exact MemoryUpcalls record by content alone isn't feasible without the selector-hash algorithm or a name table, which doesn't appear to exist here)
+
+Disassembled the function the first table entry resolves to (`0x80959d0`): it is a generic
+Swift existential/protocol-witness call trampoline (`cbz`/`ldr`/`csel`/`braa` dispatch-through-
+witness-table pattern) — standard compiler-generated glue, not meaningfully different from any
+other protocol method's trampoline. This means the 226 table entries can't be told apart by
+reading what their code does; they all look the same at this level. Searched for a
+name-to-selector-hash lookup table or debug name strings near the dispatch table and found none
+(`methodHash`, `selectorHash`, `method_name`, `MemoryUpcalls_` — zero matches). Without the
+actual hash algorithm Tightbeam's codegen uses for selectors, there's no honest way to pick out
+the one real entry among 226 without guessing — which the project's ground-truth rule forbids.
+
+**Closing this specific identification path honestly**: the dispatch-table discovery and the
+chained-fixup decode method are both real, verified, reusable results from today. Picking the
+exact `MemoryUpcallsPrivateHandler` entry out of this particular table needs either the hash
+algorithm (recoverable from Tightbeam's own codegen if the source becomes available some other
+way) or a full disassembly pass correlating every one of the 226 entries' actual called
+functions against known PMM/memory-management code — a bigger task than fits cleanly in one
+more attempt tonight. Logging as a well-documented stopping point, not a vague "still looking."
+Moving on to other open threads: the pmm_exclave object-type/rights-table audit (196 strings
+retrieved earlier, not yet fully reviewed) and the long-standing mix-n-match/bootcode threads.
