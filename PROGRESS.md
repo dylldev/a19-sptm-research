@@ -6066,3 +6066,26 @@ Pivoting to a closely related, but fully tractable, question: TXM's own identity
 that table has a genuine, non-trivial handler, or whether some slots are effectively "no handler"
 gaps analogous to SPTM's six null function IDs — this is the TXM-side equivalent of today's open
 SPTM question, and unlike SPTM's, I can see this dispatcher's logic completely.
+
+---
+
+## 2026-12-30 (TXM's identity-type dispatcher: unimplemented type slots are explicitly sentinel-guarded, not null-handler gaps — cleanly safe, unlike SPTM's still-open null-handler question)
+
+Dumped all 28 entries (types 0–27) of TXM's identity-type table (`DAT_fffffff017020678` and the
+adjacent `DAT_fffffff017020680`/`67c` arrays) that `FUN_fffffff017041990` indexes into. 7 of the
+28 slots (types 0, 1, 2, 4, 6, 9, 11) are marked unimplemented with an explicit sentinel value
+(-1) in their type-descriptor field; the other 21 have real, distinct values, several carrying
+what look like 4-character identity tags (consistent with Image4 payload-type FourCC codes).
+
+Critically, this is a meaningfully different, and safer, situation than SPTM's six null-handler
+function IDs: the caller explicitly checks for this exact sentinel (`if (sVar1 == -1) { return
+0x52902 /* documented "no entry" error */; }`) *before* any dispatch happens — there is no path
+where an unimplemented type reaches a null or garbage handler pointer. This closes the TXM-side
+analogue of today's open SPTM question with a clean, positive result: unlike SPTM (where it's
+still unproven whether the real dispatcher checks for a null handler before using one), TXM's
+identity-type dispatch is confirmed, by direct inspection, to check for its equivalent gap before
+ever touching a handler. No bug found, and this is useful context for the SPTM question too — if
+Apple's convention here is to explicitly sentinel-guard known gaps, that's a third piece of
+evidence (after SPTM's own cross-domain engine and TXM's pruned `_txm_runtime_*` group) that the
+team's general practice is to guard against exactly this failure mode, even though SPTM's actual
+per-call dispatcher still hasn't been found and read directly.
