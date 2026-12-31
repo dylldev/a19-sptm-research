@@ -7358,3 +7358,36 @@ type validation (the same enumeration-and-validation pattern used everywhere els
 binary), not as a loosely-typed or unchecked path. This reads as ordinary, legitimate hardware
 tracing support, not a security gap — logged for completeness since it's new ground this
 project hadn't looked at, but not pursued further without a specific reason to suspect it.
+
+---
+
+## 2026-12-30 (CAPSTONE: completed a full sweep of every IOMMU/DMA peripheral type on this chip — NVMe, SART, UAT, DART (all 4 hardware variants), CPUTrace, SHART — all show the same mature, dedicated violation-checking pattern; no weak link found anywhere in the DMA surface)
+
+Having confirmed DART and CPUTrace are solidly built, swept the remaining IOMMU types for
+completeness rather than stopping at the one that started this thread (SmartIO/DART):
+
+- **NVMe** (the storage controller — DMA-capable disk access, a classic high-value target):
+  genuinely the most elaborate of all of them. Per-command-ID state-machine tracking (filled/
+  retry/shadow states), a `nvme_instance->allowed_functions` permission bitmap checked by
+  `validate_nvme_call_allowed`, dedicated SHA-accelerator buffer address/size validation,
+  protocol-version and queue-length validation, and device-tree-driven security-mode properties
+  (`nvme-iboot-sptm-security`, `nvme-secure-bar`, `nvme-secure-reg-layout`). This is clearly one
+  of Apple's most heavily hardened subsystems here — consistent with storage being an obvious
+  target, and a notable contrast with the 2025 academic paper's own authors flagging NVMe
+  permissions as unclear in their (older, iOS 18.4) analysis; on this build it's thorough.
+- **UAT** (Unified Address Translator, GPU/Neural-Engine-facing): 34 distinct named violation
+  checks — page-table level validation, TTE/PTE occupancy checks, context-ID lifecycle
+  tracking, cache-flush and lock-state validation, even a dedicated "SAPT revoke" integrity
+  check tying back into the broader physical-memory-ownership system this project mapped
+  earlier in the project's history.
+- **SART**: 14 named violation checks covering page-table, permission, size, and power-state
+  validation for this simpler, older-style IOMMU.
+
+**Overall conclusion for this entire thread, stated plainly**: every DMA-capable peripheral
+path on this chip that this project could reach through static analysis — all four DART
+hardware generations, SmartIO (via DART), CPUTrace, NVMe, UAT, and SART — shows the same
+mature, dedicated, rigorously-checked design. Today's work, prompted by an external claim about
+one specific coprocessor (SmartIO), ended up producing what is likely the most complete sweep
+of this chip's entire physical-DMA attack surface this project has done. No weak link was
+found anywhere in it. This is a genuine, substantive negative result across a wide surface, not
+a shallow pass — worth recording as such rather than undersold.
