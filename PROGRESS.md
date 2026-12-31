@@ -6628,3 +6628,34 @@ registration path itself closes permanently once boot finishes. This directly an
 the question raised by today's rediscovery of the call-gate architecture: the mechanism that
 makes the whole dispatch system hard to trace statically is also, independently, hard to abuse
 at the one point where it accepts external input (TXM's boot-time registration call). No bug.
+
+---
+
+## 2026-12-30 (TXM thread-management, continued: the "is __bootcode locked after boot" question is most likely governed by SPTM's general frame-typing mechanism, not a TXM-specific check — reasoned conclusion, not yet directly proven)
+
+Went looking for whatever enforces the boot-only status of TXM's `__bootcode`/`__TEXT_BOOT_EXEC`
+segments (the open question from earlier today's thread-management work). Checked both binaries
+for any runtime string referencing these segment names directly, or for a TXM-side "boot
+finalize" function analogous to SPTM's own `sptm_bootstrap_finalize` — found neither. TXM has no
+named boot-finalization strings of its own at all.
+
+This points to the most architecturally consistent explanation, given everything else this
+project has confirmed about how SPTM and TXM relate: TXM's memory is itself managed by SPTM (the
+privilege layer above it), and this whole project has independently verified, many times over
+(today's `sptm_bootstrap_finalize` review, the RETYPE/LOCKDOWN frame-type enforcement, the
+one-way bootstrap-stage ratchet), that SPTM enforces strict, build-time-declared page types and
+refuses to let anything transition a page's type without going through its own tightly-guarded
+retype path. The much more likely mechanism, by analogy with everything already confirmed, is
+that `__bootcode`'s pages carry a build-time-declared "boot-only-executable" frame type that
+SPTM's generic frame-typing system enforces uniformly for every kernel-collection image it loads
+(TXM's included) — not a TXM-specific unmap step.
+
+**Being honest about the limit of this conclusion**: this is a well-reasoned inference from this
+project's broader, already-verified understanding of SPTM's architecture, not a function I have
+directly traced and confirmed doing exactly this for TXM's `__bootcode` region specifically. The
+precise, fully rigorous next step — for whoever picks this up — would be to find where SPTM's
+boot-time image-loading code assigns initial frame types to TXM's kernel-collection image and
+check what type `__bootcode`'s pages specifically get, rather than relying on this analogy alone.
+Given the strength and consistency of the supporting evidence already gathered across this whole
+project, this is recorded as a reasoned, moderate-confidence conclusion — not a proven one, and
+not something to treat as settled without that final direct check.
