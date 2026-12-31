@@ -7707,3 +7707,29 @@ the actual upcall-handler protocols (search `type_name` for anything in the `Xnu
 module, or anything with "Upcalls" in its name) and apply this exact same manual decode to its
 witness table to get the real handler function addresses — then decompile those functions
 directly. This reopens the whole Exclaves-upcall thread that was logged as blocked an entry ago.
+
+---
+
+## 2026-12-30 (precise status after the breakthrough: sharedcache's 868 scanned conformances don't include the XnuProxyComponents upcall handlers by type name -- need to search by protocol reference, which requires decoding the chained-fixup pointer, not type name matching)
+
+Ran the same conformance scan on `sharedcache` (868 found) and searched by type name and
+module for anything matching "Upcalls" or `XnuProxyComponents` — **zero matches**, even though
+the symbol `$s18XnuProxyComponents27MemoryUpcallsPrivateHandlerP` is confirmed present in the
+binary (found via plain `strings` earlier). The "P" suffix on that mangled name means it's a
+**protocol descriptor** itself, not a conformance record — what I actually need is a different
+record: "some concrete type X conforms to protocol MemoryUpcallsPrivateHandler," and I don't
+know X's name to search by. The conformance scanner's `type_name` field is the conforming
+type's name, not the protocol's, so searching for "Upcalls" in `type_name` was the wrong filter
+all along once a type exists whose name doesn't contain the protocol's name.
+
+**Correct next approach**: search the 868 conformances instead by `protocol_target` — resolve
+each one's chained-fixup-encoded GOT pointer (the technique for *that* specific pointer kind,
+not yet solved; today's breakthrough solved the *type reference* and *witness table* relative
+pointers, which are a different, already-working piece) down to the real protocol descriptor
+address, then filter for the ones whose resolved protocol address matches
+`MemoryUpcallsPrivateHandler`'s own descriptor address. This is a well-defined, two-part task
+for next session: (1) implement arm64e chained-fixup pointer decoding (a known, documented
+format — reserved/auth bits, diversity, key, 32-bit target with image base), (2) use it to
+resolve all 868 `protocol_target` values and filter for the one matching the handler protocol's
+own address (findable via the `$s18XnuProxyComponents27MemoryUpcallsPrivateHandlerP` symbol's
+own location). Both steps are concrete, not open-ended guessing.
