@@ -5588,3 +5588,32 @@ implied second-phase commit function, the single most security-critical operatio
 most directly relevant to the user's own Terminus exploit work; and (3) `HIB_FINALIZE_NON_WIRED`'s
 validated-write primitive, flagged for a dedicated deeper pass given its power. Continuing now
 toward the highest-priority of these: a focused, exhaustive re-pass of RETYPE.
+
+---
+
+## 2026-12-30 (RESOLVED: RETYPE's core PTE-update loop, which looked like a non-atomic check-then-store race in the decompile, is actually a genuine atomic CASL instruction — sixth decompiler-hidden-instruction case found today)
+
+Did the focused, exhaustive re-pass on `RETYPE` (`FUN_fffffff02710b87c`) planned after today's
+breadth sweep, specifically targeting its permission-compatibility tables and its core update
+step. Found the permission-compatibility tables (`DAT_fffffff02701b218`/`DAT_fffffff02701b238`)
+are used in a straightforward bitmask-membership check (`new_perms` against a per-previous-
+permission allowed-set) guarding a "incompatible permission transition" panic — no logic issue
+found there; they are static data tables and their correctness as data can't be independently
+verified without an external reference, but the code that consults them is sound.
+
+The more important finding: RETYPE's actual page-table-entry update is a `do { ... read current
+value; compute new value; } while (current value changed); *ptep = new value;` shape in the
+decompile — exactly the same shape that turned out to hide a real atomic instruction in
+`UNNEST_REGION` earlier today. Searched the real instructions in RETYPE's address range directly
+(`rea search-instructions --mnemonic "^cas" --mode regex`, scoped to the function) and found a
+genuine `casl x27, x28, [x17]` — an atomic Compare-And-Swap-with-Release — at
+`0xfffffff02710bce4`, exactly at this point in the function. This confirms RETYPE's core update is
+truly atomic and correctly ordered (release semantics on the successful swap), not the racy
+check-then-plain-store sequence the decompile alone would suggest.
+
+This is the **sixth** confirmed case today of Ghidra's decompiler hiding a real, security-relevant
+instruction behind misleading pseudocode (after `SIGN_USER_POINTER`, `UNNEST_REGION`,
+`FIXUPS_COMPLETE`'s PAC instructions, and now this). No bug found in RETYPE's core update
+mechanism. This closes the most important of the three items flagged as open after today's
+breadth sweep. The remaining two — the six null-handler function IDs' true reachability, and
+`HIB_FINALIZE_NON_WIRED`'s write-primitive bounds — remain open for a future session.
