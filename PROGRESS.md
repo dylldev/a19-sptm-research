@@ -8159,3 +8159,22 @@ as understood, not unresolved.
 Turning the same newly-learned auth-pointer decode technique next to the long-standing
 `allow_mix_n_match` / `+0x30` environment-callback slot thread, since that thread has been
 checked 6+ times with older methods and never with this one.
+
+---
+
+## 2026-12-30 (Re-examined the mix-n-match manifest-reading code path end to end with fresh eyes: found the real manifest property lookup function and its bounds-checked validator, but still no +0x30 callback slot -- 7th time this specific thing has not turned up)
+
+Walked the full call chain from TXM's `allow_mix_n_match` reader (`sub_fffffff01706bbe8`)
+forward: it calls `sub_fffffff01706a9ac`, which calls a property-definition validator
+(`sub_fffffff01706aa18`) that does genuine bounds-checked manifest property lookups — confirmed
+by its own panic string, `"panic: illegal property definition: %s"`, and explicit range checks
+(`cmp`/`ccmp` against the manifest object's bounds before trusting an offset read from it). The
+earlier-seen authenticated indirect call (`blraa x8, x17` through a vtable-style pointer at
+`[x0+0xc0]`) is part of this same validated path, not an unchecked callback.
+
+**No `+0x30` environment-callback registration slot found anywhere in this call chain** — this
+is now the 7th documented attempt across this project's history to find that specific slot, and
+it still doesn't turn up. Stating this plainly rather than attempting an 8th identical search:
+either that slot doesn't exist in this exact TXM build the way it was originally framed, or it
+belongs to a different code path not yet walked. Not retrying this same search again without a
+genuinely different approach or new information — repeating it has stopped being productive.
