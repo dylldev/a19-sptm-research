@@ -9305,3 +9305,28 @@ currently wired in this build -- itself a legitimate, useful negative result, no
 the project (the underlying property and its real decision logic are still real and now
 precisely located; this would just mean the report-path, not the property itself, is inert here).
 Verifying this with raw instructions is the concrete next step.
+
+---
+
+## 2026-12-31 (CORRECTION: verified at the raw-instruction level that the mix-n-match-prevention-status lookup is NOT a dead path -- the earlier "always fails" theory was a decompiler artifact. The check is real and live.)
+
+Did the verification flagged as needed in the last entry. Read the raw ARM64 instructions at
+`FUN_fffffff01706f640` by hand instead of trusting the decompiler's pseudocode. The real
+sequence is a register shuffle (`X3=X2, X2=X1, X1=X0`) followed by `X8 = ADRP-page`,
+`X0 = *(X8 + 0x370)` (a genuine memory load), then a direct tail-branch into
+`FUN_fffffff01706f65c`. **The "literal 0" the decompiler showed for that first argument was
+not a constant at all -- it is a value loaded from a real global variable**
+(`0xfffffff01702d370`), which is statically zero in the compiled image (as expected for a
+runtime-populated handle) but is written during TXM's own boot-init routine
+(confirmed via a direct reference inside `FUN_fffffff01706f87c`, the same boot-init function
+found two entries ago that sets up the `/chosen`, `/product`, etc. device-tree nodes) --
+almost certainly set to the resolved `/chosen` node handle once boot setup completes.
+
+**Retracting the "dead path" theory from the previous entry.** The mix-n-match-prevention-status
+check is real, live, and reachable in ordinary operation once TXM has finished its normal boot
+sequence -- not disabled or unreachable as the decompiler's output misleadingly suggested. This
+is exactly the kind of mistake this project's ground-truth rule exists to catch, and it was
+caught before being reported as a finding rather than after. The open, concrete question is now
+back to where it was two entries ago: finding what ultimately decides, and whether anything
+short of Apple's own signed manifest can set, the `mix-n-match-prevention-status` property
+value itself to `0`.
