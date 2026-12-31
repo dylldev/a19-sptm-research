@@ -9793,3 +9793,26 @@ declared IO window can't be used to alias real RAM), and every pair of declared 
 compared against every other pair for mutual overlap (`"sptm_pmap_io_ranges %u ... and %u ...
 overlap"`), not just checked in isolation. This is the same fail-closed, explicitly-validated
 pattern as everything else audited this session. No flaw found in the portions read.
+
+---
+
+## 2026-12-31 (Named two more small, previously-unexamined SPTM functions -- sptm_surt_free and the real worker behind sptm_update_disjoint -- both consistent with the established pattern, no flaw found)
+
+Two more from tonight's running list of untouched `sptm_*` names:
+
+- **`sptm_surt_free`** (`FUN_fffffff02710f09c`, small, ~70 lines): frees one of up to 15 SURT
+  slots. Same pattern as everything else: bounds-checks the slot index, panics if the slot is
+  already free (`double-free` detection), validates the type-class of the entry being released,
+  and releases its reference through the same guarded release-shared sequence seen throughout
+  SPTM. No flaw found.
+
+- **`sptm_update_disjoint`**'s real logic (its public entry is a thin 6-bitmask-flag check that
+  forwards to `FUN_fffffff027110990`, a substantial generic engine, not yet fully read line by
+  line, flagged honestly as partial coverage): a reusable "batch update a set of disjoint
+  physical pages" engine driven by two caller-supplied function pointers (preflight and
+  finalize), explicitly null-checked before use. Its entry validates page alignment and address-
+  range bounds the same way as every other SPTM entry point audited tonight. This generic
+  design is consistent with it being the shared backend behind several of the higher-level
+  "update region" operations named earlier in the session. No flaw found in what was read, but
+  this one is large and complex enough that it is not being marked as fully, exhaustively
+  audited -- a reasonable candidate to revisit in more depth later if time allows, not urgent.
