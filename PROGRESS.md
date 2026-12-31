@@ -5167,3 +5167,49 @@ every function ID's flags/handler pair to see whether other entries share the sa
 pattern (which would indicate a known, designed "feature disabled on this chip" encoding that the
 dispatcher is expected to check) or whether `IOFILTER_PROTECTED_WRITE` is uniquely anomalous. This
 scan is still running; results and conclusions to follow in the next entry.
+
+---
+
+## 2026-12-30 (significant: found a SECOND SPTM function ID with a null handler — GUEST_EXIT — and its flags value is indistinguishable from a normal, live entry)
+
+Confirmed, independently and via the standard xref-anchored triple read (re-verified twice to rule
+out a misaligned guess), that `GUEST_EXIT`'s dispatch-table entry is `{flags=0x0, name="SPTM_
+FUNCTIONID_GUEST_EXIT", handler=0x0}`.
+
+This is more concerning than the earlier `IOFILTER_PROTECTED_WRITE` finding. `IOFILTER_
+PROTECTED_WRITE` had `flags=0x3`, a value seen nowhere else today, which at least raises a
+plausible "disabled feature, flagged as such" explanation. `GUEST_EXIT`'s flags value is `0x0` —
+exactly the same value every single live, working function ID reviewed today also has
+(`LOCKDOWN, RETYPE, MAP_PAGE, ..., HIB_BEGIN`, etc.) — yet its handler pointer is still null. If
+SPTM's real top-level dispatcher decides whether to skip a call based only on the flags field
+(which would be a reasonable design, since flags is presumably meant to encode exactly this),
+`GUEST_EXIT` would not be caught by that check, and invoking it would mean jumping through a null
+function pointer — at minimum an immediate crash/panic (denial of service against SPTM itself,
+likely fatal to the whole device given SPTM's role), and worth checking carefully for anything
+worse.
+
+**Important, clearly-labeled caveats on this finding** (not yet resolved, to avoid over-claiming):
+- I have not yet located and confirmed SPTM's actual top-level, per-call function-ID dispatcher
+  (the generic code that receives a function ID from a caller, looks up `table[id]`, and calls
+  through `handler`). I found `__start` via the binary's own exported symbol table, but that is
+  only the one-time EL2/boot bootstrap, not the runtime call path. The real entry is reached
+  through the exception vector table at `vbar_el1 = 0xfffffff0270bd000`; real code exists at the
+  synchronous-lower-EL vector offset (`0xfffffff0270bd400`, confirmed by reading raw instructions
+  there — a real `adrp/add/ldr/cbz` sequence), but Ghidra has not registered it as a function, so
+  it has not yet been decompiled or traced to find where (or whether) it validates flags/handler
+  before dispatching.
+  - Without that trace, I cannot yet say whether `GUEST_EXIT` is truly reachable from a caller
+  (XNU or a guest hypervisor client) in a way that would hit the null handler, or whether it's
+  gated out earlier by some other check (e.g., a separate allow-list, or simply never invoked
+  because XNU's code never requests this specific function ID — recall `GUEST_DISPATCH`'s handler,
+  reviewed earlier today, already performs what looks like full guest-exit teardown logic itself,
+  which raises the real possibility that `GUEST_EXIT` is a vestigial/dead function ID that nothing
+  ever calls, with `GUEST_DISPATCH` doing the real work under one name for both directions).
+- This is reported as a genuine, concrete anomaly worth tracking down, not as a confirmed
+  exploitable bug. The next concrete step is to locate and decompile the real per-call dispatcher
+  reachable from the exception vector, to see exactly how (or whether) it protects against a null
+  handler, and to check every other `SPTM_FUNCTIONID_*` systematically for the same pattern so the
+  full scope of null-handler entries is known before drawing conclusions about exploitability.
+
+This remains an open, flagged item — continuing the sweep of other function IDs and planning to
+return to locating the real dispatcher next.
