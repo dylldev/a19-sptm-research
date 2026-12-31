@@ -9921,3 +9921,30 @@ entry) cannot simply ask for any `HCR_EL2` configuration it likes -- certain tra
 are pinned on no matter what's requested. Confirmed present and shaped correctly; not
 independently verified bit-by-bit against ARM's full `HCR_EL2` field layout, which would be the
 natural deeper follow-up if this specific control becomes a priority later.
+
+---
+
+## 2026-12-31 (Completed the newly-found guest-VM subsystem sweep: sptm_guest_va_to_ipa and sptm_guest_stage1_tlb_op both clean, properly bounded -- all five core guest-virtualization functions now found and characterized in one night)
+
+Finished the pass on SPTM's guest-VM subsystem found earlier tonight:
+
+- **`sptm_guest_va_to_ipa`** (`FUN_fffffff0271158b8`): temporarily enters the guest's stage-2
+  context, runs the real ARM address-translation instruction (`AT_S1E1R`) to resolve a guest
+  virtual address, reads the result from `PAR_EL1`, explicitly returns an all-ones failure
+  sentinel if the translation faulted (bit 0 of `PAR_EL1` set) rather than returning a
+  zero/garbage address, and then cleanly exits back out of the guest context via
+  `sptm_guest_exit` before returning. The guest context is active only for the single
+  translation, minimizing any window for misuse.
+- **`sptm_guest_stage1_tlb_op`** (`FUN_fffffff0271139b0`): enters the guest context, then
+  dispatches one of 10 TLB-invalidation variants through a jump table, with the operation index
+  explicitly bounds-checked twice (a hard panic above 9, plus a redundant clamp-to-zero as a
+  second layer) before the indirect call.
+
+Both are small, clean, and properly bounded -- no flaw found. **This closes out a full,
+dedicated sweep of the guest-VM subsystem discovered earlier tonight**: all five of its core
+functions (`sptm_guest_dispatch`, `sptm_guest_enter`, `sptm_guest_exit`, `sptm_guest_va_to_ipa`,
+`sptm_guest_stage1_tlb_op`) are now found, named with real evidence, and individually audited.
+Overall verdict for this newly-discovered subsystem, stated plainly: a genuine, previously
+undocumented hypervisor capability in SPTM, built coherently on top of its existing root-switch
+machinery, with real caller-input restrictions (the `HCR_EL2`/`VTCR_EL2` masking found earlier)
+and consistent fail-closed checks throughout. No exploitable flaw found in any of it.
