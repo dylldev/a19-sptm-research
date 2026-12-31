@@ -5556,3 +5556,35 @@ that the underlying PAPT-mapping-update call returns exactly its one expected su
 panicking on anything else. This is explicitly logged as reviewed-but-not-fully-exhaustive given
 its size, with no bug found in what was covered; flagged for a follow-up pass if time allows,
 lower priority than `RETYPE`'s still-open permission tables and the null-handler question.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SPTM_SERIAL_PUTC: another naming mismatch, but this one CONNECTS to and clarifies the earlier UNCONDEMN_LEAF_TABLE finding; no bug — and this effectively completes today's sweep of every implemented SPTM function ID)
+
+Confirmed `SPTM_SERIAL_PUTC`'s real handler (`FUN_fffffff0270d891c`) via the dispatch-table-
+triple method. Despite the name, this does not write a character anywhere: it is a one-time
+boot-stage announcement call, gated against being invoked twice or out of order, that clears the
+flag `DAT_fffffff027120dd8` and sets a bootstrap-stage bit. **This is the same flag
+`UNCONDEMN_LEAF_TABLE`'s handler checks before writing into what looked like an MMIO register
+region earlier today** — confirming both functions belong to the same serial-output subsystem's
+lifecycle: `SPTM_SERIAL_PUTC` is really "announce the serial subsystem as ready," and
+`UNCONDEMN_LEAF_TABLE` is really "write serial configuration once that subsystem is ready and a
+feature mask bit allows it." Neither function does what its name implies, but together they now
+make clear, coherent sense as one real subsystem rather than two unrelated oddities. No bug
+found.
+
+**This effectively completes today's breadth sweep of every implemented SPTM function ID.** Of
+the 38 total function IDs, 6 have a null handler (`UPDATE_DISJOINT_MULTIPAGE, GUEST_EXIT,
+IOFILTER_PROTECTED_WRITE, SPTM_UNTAG_PAPT_MULTIPAGE, SPTM_SERIAL_DISABLE, OUTPUT_AREA` — already
+documented, nothing further to review there without a handler to decompile), and every one of the
+remaining 32 has now been individually confirmed via the dispatch-table-triple method and
+decompiled (`SET_SHARED_REGION` in an earlier pre-session pass, everything else today). No
+confirmed exploitable bug was found in any of them; the standout open items going forward are:
+(1) the six null-handler function IDs' real reachability, which still requires finding SPTM's true
+per-call dispatcher (two dead ends hit today: the exported `__start` symbol and the exception
+vector's first recognized function both turned out to be the same boot/EL2-setup code, not the
+runtime dispatcher); (2) `RETYPE`'s still-unaudited permission-compatibility tables and its
+implied second-phase commit function, the single most security-critical operation reviewed today,
+most directly relevant to the user's own Terminus exploit work; and (3) `HIB_FINALIZE_NON_WIRED`'s
+validated-write primitive, flagged for a dedicated deeper pass given its power. Continuing now
+toward the highest-priority of these: a focused, exhaustive re-pass of RETYPE.
