@@ -8448,3 +8448,20 @@ closes today's major structural-discovery work on both SPTM and TXM; remaining w
 table (characterizing the other 10 behavior families, finding the actual type-code-to-name
 mapping) is a well-defined, concrete task for next session rather than something to rush
 through now.
+
+---
+
+## 2026-12-31 (Confirmed SPTM's frame-type table against real Apple source-level debug strings: "N_FRAME_TYPES", "validate_frame_type", and the real source file "sptm_validation.h" -- grounds the 60-type/11-family discovery in Apple's own naming, though individual type names weren't recoverable tonight)
+
+Found real embedded debug-assertion strings confirming the frame-type table independently of
+the structural scan: `validate_frame_type`, `frame_type`, `N_FRAME_TYPES`, and the actual
+source file name `sptm_validation.h`. Also found `root_pt_fte->type(%s)` — a format string that
+stringifies the type value, meaning SPTM does have *some* type-to-name function, but no string
+with a name like `frame_type_name` was found, so that function's own identity isn't established.
+Did not find a separate string table of individual frame-type names — that mapping is not
+recoverable from strings alone tonight; it would need tracing the actual `%s` stringification
+call site, a task for next session.
+
+Moving to check SPTM's own `__BOOTDATA` segment (0x18000 bytes, never examined this session —
+this is the SPTM analog of TXM's `__bootcode`/`__TEXT_BOOT_EXEC`, both areas flagged in earlier
+sessions as an open "post-boot lockdown" question) with today's decode technique next.
