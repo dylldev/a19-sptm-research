@@ -7882,3 +7882,25 @@ descriptor address (from its mangled-name symbol's location), then walk all 868 
 in `sharedcache` through this same pipeline and filter for the one whose resolved protocol
 address matches. That finds the real conforming type and its witness table, which gives the
 real handler function addresses to decompile.
+
+---
+
+## 2026-12-30 (Found MemoryUpcallsPrivateHandler's real protocol descriptor address; launched the full 779-conformance resolution scan to find its implementer)
+
+Located the plain (unmangled) name string `MemoryUpcallsPrivateHandler\0` at two spots in
+`sharedcache` and walked backward from each through the `__swift5_protos` array
+(0x9266604-0x9267ac0, confirmed via the real segment table) to find the two protocol
+descriptors whose name field (standard layout: flags@0, parent@4, name@8, all relative
+pointers) points to that string: **0x921ae50** and **0x92654e0**. Two matches likely means two
+related protocols (e.g. the handler protocol and a requirement/associated protocol sharing the
+same name string, or two Swift compilation contexts for it) — noted honestly rather than
+assumed to be a mistake.
+
+Checked `sharedcache`'s own 868-conformance list directly: **779 of 868 have a null
+`protocol_name`** — this is the real count behind the "mostly partial" finding noted earlier.
+Wrote a script applying today's verified two-part decode (direct relative-pointer read, plus
+`ipsw macho dump --addr` for the indirect/chained-fixup case) to all 779 null entries and
+checking each resolved protocol address against the two candidates above. Launched as a
+background job (`bg11irfwo`, log at `scratchpad/resolve.log`, results written to
+`scratchpad/upcalls_match_results.json`) since each entry needs its own `ipsw` subprocess call
+— will report the real result, match or no match, once it completes.
