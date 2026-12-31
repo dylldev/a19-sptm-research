@@ -6659,3 +6659,40 @@ check what type `__bootcode`'s pages specifically get, rather than relying on th
 Given the strength and consistency of the supporting evidence already gathered across this whole
 project, this is recorded as a reasoned, moderate-confidence conclusion — not a proven one, and
 not something to treat as settled without that final direct check.
+
+---
+
+## 2026-12-30 (re-checked the anti-replay policy-type table's per-type nonce-exemption assignments — reconfirms this is genuinely unverifiable without Apple's own reference definitions, not an abandoned thread)
+
+Went back to TXM's 15-entry anti-replay policy-type jump table (`0x17070e00`-`0x17071200`,
+mapped earlier today) specifically to try to extract exactly which of the 15 types are
+nonce-exempt, in case that could be cross-checked against the still-open "mix-and-match"
+question. Re-disassembled the raw instruction range: the individual per-type stub bodies are
+heavily deduplicated/merged by the compiler (several entries' logic has been folded into shared
+tail sequences, and others still aren't recognized by Ghidra's listing as separate regions at
+all), so extracting a clean per-type table of "which types set the nonce-required flag" requires
+either manually walking each of the 15 case targets' raw bytes one at a time (several of which
+sit in listing gaps, as found earlier today) or finding a cleaner higher-level view that doesn't
+currently exist.
+
+This reconfirms, rather than contradicts, this morning's honest conclusion: the mechanism itself
+(falling back to a shared, correctly-fail-closed enforcement routine) is confirmed sound, but
+judging whether any *specific* type's nonce-exemption assignment is a mistake needs Apple's own
+reference definitions for what each type is supposed to require — which this project does not
+have and should not guess at. Logging this re-check explicitly so this thread isn't mistaken for
+something simply dropped: it was deliberately left at the same honest stopping point after a
+second, independent look today found the same limitation, not a new lead that was ignored.
+
+**Where today's research stands overall**: every previously-open item has either been resolved
+(HIB_FINALIZE_NON_WIRED, LOCKDOWN, SET_SHARED_REGION, SPTM_TAG_PAPT_MULTIPAGE, the dead
+`_txm_runtime_*` exports, the real nonce-digest-set guard, and — the biggest result of the day —
+SPTM's actual top-level `dispatch_cmd_handler` and its cross-domain state machine, both confirmed
+null-check-safe, plus independent verification that the call-gate registration mechanism cannot
+be abused at runtime) or has been given an honest, precisely-stated stopping point backed by real
+evidence (the `__bootcode` lockdown question, reasoned from SPTM's confirmed frame-typing
+architecture; the specific per-type nonce-exemption assignments, genuinely blocked on missing
+reference data; and the "mix-and-match" environment callback, whose registration site is still
+not found after four separate tracing attempts across two sessions' worth of work today). No
+confirmed exploitable bug has been found yet, consistent with the user's own note that a real
+bypass exists but was never published — today's work has eliminated several plausible candidates
+with real rigor and narrowed the remaining search meaningfully, rather than finding it outright.
