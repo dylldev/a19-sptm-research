@@ -9279,3 +9279,29 @@ the real decision logic lives (what happens when mix-n-match prevention is repor
 whether that relaxes a check, and whether the underlying property can be set to `0` by anything
 other than Apple's own signed manifest). This is now the single most direct, promising thread in
 the whole project, closer to the original goal than anything found in prior sessions.
+
+---
+
+## 2026-12-31 (Traced one layer deeper into the mix-n-match check's property lookup -- found a possible dead-path, but flagging it explicitly as unverified rather than asserting it)
+
+Followed `FUN_fffffff01706d87c`'s call into the generic property-getter it uses
+(`FUN_fffffff01706f640` -> `FUN_fffffff01706f65c`). The decompiled pseudocode for
+`FUN_fffffff01706f640` shows it forwarding to `FUN_fffffff01706f65c` with a **literal `0`** as
+that function's first argument, and `FUN_fffffff01706f65c` opens with
+`if (param_1 != 0) { ...do the real lookup... } return 7;` -- i.e., read at face value, this
+specific call path would always skip the real lookup and return failure code `7`
+("not found"), which would make the mix-n-match-prevention-status check's "status == 0" branch
+permanently unreachable through this exact helper in this exact build.
+
+**Flagging this explicitly as unverified, not confirmed** -- this reading rests entirely on
+trusting the decompiler's propagation of a literal `0` through a parameter-forwarding call,
+which is exactly the kind of place a decompiler can mis-attribute a constant or miss a
+register that's actually reloaded from context right before the call. Per this project's own
+ground-truth rule, this is not being reported as a confirmed dead path; it needs direct
+disassembly-level verification (reading the actual `MOV`/`BL` sequence at the call site in
+`FUN_fffffff01706f640`) before it can be trusted either way. If it does hold up, it would mean
+the specific "report prevention as off" branch found two entries ago is not reachable as
+currently wired in this build -- itself a legitimate, useful negative result, not a dead end for
+the project (the underlying property and its real decision logic are still real and now
+precisely located; this would just mean the report-path, not the property itself, is inert here).
+Verifying this with raw instructions is the concrete next step.
