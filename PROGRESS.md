@@ -5803,3 +5803,34 @@ decides whether that check ran and whether its result is trusted is solid. Next:
 manifest's policy-tag parsing (the `rpnh`/`vnum`/`EPRO`/`ESEC` nonce and anti-replay policy
 checks logged earlier) feeds into this — that parsing step, not this already-reviewed dispatcher,
 is the more likely place for a logic bug that lets an old or wrong manifest look valid.
+
+---
+
+## 2026-12-30 (TXM: structural look at the 'rpnh' first-stage anti-replay policy check — one detail flagged, not independently verified)
+
+Looked at the function behind the `rpnh` (first-stage anti-replay) policy check
+(`FUN_fffffff017070504`), reached from the "attempting 'rpnh' policy" log line. It resolves a
+sub-context pointer (conditionally, based on a field at offset `0xa0` of its third argument),
+logs, then calls a shared policy-lookup engine (`FUN_fffffff017070ed4`, tag `0xe`) which is
+reused for other policy types too (not yet reviewed) — too central and shared to fully audit in
+one pass.
+
+One specific detail worth flagging rather than quietly passing over: the wrapper remaps any
+policy-lookup result whose value masked with `0xfffe` equals `0x14` into a single fixed code
+`0x139a`, and passes every other result straight through. Read together with the caller's own
+explicit "no policy for first stage anti-replay" log line (seen earlier, treated as a distinct,
+named, apparently-expected case, not a silent failure), this reads as normalizing a "no policy
+configured for this chip/manifest" lookup result into one documented status rather than hiding
+an error — consistent with Apple's Image4 format allowing some manifests to not carry a
+particular anti-replay policy at all. But I don't have Apple's actual enum/error-code
+definitions on hand to confirm what `0x14`/`0x139a` are actually defined as, and per this
+project's own rule against inventing build-dependent values, I'm not going to guess. Flagging
+this specific remap as something to re-check only if a later finding (from the shared
+`FUN_fffffff017070ed4` engine, or from the 'vnum'/EPRO/ESEC policies that reuse the same engine)
+raises any doubt about it — on its own, nothing here looks like a bypass.
+
+Given how deep and shared this policy-lookup engine is, continuing to trace every policy type
+individually has diminishing returns without the real Apple header definitions for comparison.
+Shifting focus for the remainder of today back to a concrete, boundable item: finishing the
+still-partially-reviewed `SPTM_TAG_PAPT_MULTIPAGE` shared core on the SPTM side, which was
+explicitly left as "not fully exhaustive" earlier today.
