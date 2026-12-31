@@ -6161,3 +6161,35 @@ production fuse is not" or has the comparison backwards. Given how much weight a
 would carry, this deserves a dedicated, careful pass with raw-instruction verification (not
 decompile alone) before drawing any conclusion — it is the single most promising unresolved
 thread from today's work, worth picking up first in a future session.
+
+---
+
+## 2026-12-30 (follow-up: the research/production fuse bit logic itself is verified CORRECT via raw instructions — no backwards comparison; the remaining open item is only whether this exact function backs Image4's mix-and-match callback)
+
+Went back and read the actual raw instructions of `FUN_fffffff017068a6c`'s decision logic
+(rather than trust my own reading of the decompile, given today's earlier lesson about manual
+verification) — specifically:
+
+```
+ldrb w8, [sp, #0x1f]     ; w8 = production-status byte
+ldrb w9, [sp, #0x1e]     ; w9 = research-mode byte
+orn  w8, w9, w8          ; w8 = research_mode | (NOT production_status)
+tst  w8, #0x1
+csel w21, #0xd, wzr, eq  ; result = 0xd (denied) only when that bit is 0, else 0 (allowed)
+```
+
+Worked through the boolean algebra precisely: the "denied" result (0xd) occurs exactly when
+production-status bit 0 is set AND research-mode bit 0 is clear — i.e., exactly when the device
+is genuinely production-fused and research mode has not been enabled. Every other combination
+(not production-fused, or research mode enabled, or both) returns 0 (allowed). This is the
+*correct* direction for Apple's documented Security Research Device design — relaxed enforcement
+only on non-production or explicitly research-fused hardware — not a backwards/inverted check
+that would let a plain production device slip through. No bug in this specific logic, now
+confirmed at the instruction level rather than just read from decompiled pseudocode.
+
+This narrows today's open mix-and-match question to exactly one thing: whether
+`FUN_fffffff017068a6c` (now confirmed correct) is actually the function wired into Image4's
+"environment enables mix-and-match" callback slot, or whether that slot calls something else
+entirely that I haven't found. Still unconfirmed (its only known caller is in an unrelated part
+of the binary), and still the single best lead to pick up first next session — but the part of
+the question that would have been most worrying (a backwards fuse check) is now ruled out.
