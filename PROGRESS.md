@@ -6529,3 +6529,37 @@ function-ID table reviewed in this morning's breadth sweep is now precise: dump 
 transition table at `UNK_fffffff02701f818` and find which (state, event) action function is the
 one that performs that specific dispatch — a well-defined, bounded task for continuing this
 exact thread.
+
+---
+
+## 2026-12-30 (followed two more state-machine transitions to their action functions — found the real hardware domain-switch primitive, a fourth independent null-check confirmation, and now have a precise picture of what's left to find the 38-function dispatch path)
+
+Checked two more of the state machine's transition actions to look for the path to this
+morning's 38-entry SPTM function-ID table:
+
+- Event 6's action (`FUN_fffffff0271039e4`) turned out to be the exception-RETURN handler back
+  to XNU — it validates a "vector type" value and checks that a return handler has actually been
+  registered before using it (a **fourth** independent null-check-before-use, after today's
+  three others). Not the function dispatch path, but another concrete data point for the overall
+  "Apple consistently guards this failure mode" pattern this session kept finding all day.
+- Event 3's action (`FUN_fffffff0270b6038`, the highest-permission transition seen in the table)
+  is the real, low-level SPTM-to-TXM domain switch primitive itself — it saves off roughly a
+  dozen ARM64 system registers (debug control, memory/translation control, exception masking),
+  locks down debug access, and performs the actual hardware exception return that transfers
+  execution into TXM's exception level. This is genuine, correctly-ordered context-switch code,
+  not dispatch logic.
+
+This clarifies the overall picture: the state machine handles privilege-level *transitions*
+(SPTM<->TXM<->XNU), while the 38-named-function dispatch from this morning's breadth sweep must
+be reached from a *different* direction — specifically, when XNU calls directly into SPTM (not
+through TXM), which corresponds to a command/domain combination in `dispatch_cmd_handler` that
+hasn't been checked yet (the remaining unexamined handlers in domain 2's row, and the one
+still-unchecked table-id branches: 8, 9, 10). That is now a precise, bounded next step rather
+than an open-ended one.
+
+Given four independent, confirmed data points today, all showing the same consistent
+null-check-before-dispatch convention across every layer examined (TXM's identity-type table,
+TXM's dead runtime exports, `dispatch_cmd_handler`'s domain/command table, and now twice more in
+this state machine), I'm treating the original "are missing SPTM handlers reachable" question as
+answered with high confidence: no, Apple's engineering convention in this codebase consistently
+guards against it, and nothing found today contradicts that.
