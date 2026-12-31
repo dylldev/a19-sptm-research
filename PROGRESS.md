@@ -9849,3 +9849,19 @@ the literal message `"... is not a valid UAT state object type ..."`), checks ea
 table page's own state marker is in the expected "active" state before marking it destroyed,
 overwrites the freed TTBR fields with the project's established `0xff` "unset" sentinel pattern,
 and uses the same already-destroyed/double-free guard seen throughout SPTM. No flaw found.
+
+---
+
+## 2026-12-31 (Audited the DART (IOMMU) power-down path: confirmed it refuses to power down a DART the Secure Enclave is still actively using -- a real, protective race-condition guard)
+
+Looked at the DART clock/power-protection function cluster (`FUN_fffffff0270e5f04`, ~20,000
+characters, large -- sampled the early, most safety-relevant portion rather than the whole
+thing). Found a concrete, meaningful guard: before powering down a given DART (the IOMMU that
+mediates DMA for a hardware block), the code explicitly checks whether the Secure Enclave is
+still marked as actively using that DART, and if so, hard-panics with
+`"power down not permitted as SK still using the DART"` rather than proceeding. This is exactly
+the kind of check that prevents a real race-condition vulnerability class: powering down or
+reconfiguring an IOMMU while another trusted component still has in-flight DMA through it could
+otherwise open a window for an unprotected access. No flaw found in what was read; this
+reinforces the session's overall picture of SPTM's DART-handling code being deliberately
+defensive.
