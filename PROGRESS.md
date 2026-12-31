@@ -8476,3 +8476,17 @@ runtime-populated scratch region (boot-time working memory, zeroed at rest), not
 static analysis of the file can reveal further — a definitive negative result, not a missed
 opportunity. No further action possible here without a live memory dump from a running device,
 which is out of scope for this kind of analysis.
+
+---
+
+## 2026-12-31 (Recording exact build provenance for both binaries, directly from their Mach-O load commands -- precise, verifiable, never guessed)
+
+For the record, pulled each binary's exact build identity straight from its Mach-O load
+commands (this device/build, iPhone18,3 / iOS 27.2 / 24B119):
+- **TXM**: UUID `1EB0EB97-F667-3470-97B9-1CD95D26246F`, source version `217.0.2.0.0`.
+- **SPTM**: UUID `6FB95ED6-BE8A-39CF-862B-250BA7EFD5A5`, source version `820.40.24.0.0`.
+
+Also confirmed TXM has no large analog to SPTM's 573KB `__LATE_CONST` region — its own
+`__DATA_CONST.__const` (already fully scanned: the 17-entry property table and the 25-UUID
+allowlist) is TXM's only sizable data region, so today's structural scan of TXM is complete,
+not partial.
