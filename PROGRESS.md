@@ -7971,3 +7971,23 @@ a generated C function table, with the Swift protocol only describing its *inter
 runtime binding. (2) fits the evidence better and is the more promising next-session lead:
 decompile the generated Tightbeam dispatch code directly (pure C, should xref normally) rather
 than continuing to chase Swift metadata for this specific handler.
+
+---
+
+## 2026-12-30 (New lead paying off: found sharedcache's real Tightbeam IPC method-dispatch table in __DATA.__TIGHTBEAM_VT, with resolvable real function-pointer entries)
+
+Pivoted to the Tightbeam C-glue lead right away. `sharedcache` has a `__DATA.__TIGHTBEAM_VT`
+section (file offset `0x1318000`, 5424 bytes) that is a literal method-dispatch table: records
+of a 32-bit selector hash + a 32-bit flag + two authenticated function pointers, repeating.
+Verified concretely on the first entry: the two pointer fields at `0x9314008` resolve (via the
+same `ipsw macho dump --addr` method from earlier) to `0x80959d0` and `0x80959d4` — both real
+addresses inside `__TEXT.__text`, 4 bytes apart (consistent with a paired
+encode-handler/decode-handler or request/reply function pair for one IPC method). This is
+exactly the kind of plain, non-Swift dispatch structure that should let normal decompilation
+and xref tools work, unlike the Swift metadata chased all day. About 226 raw 24-byte slots
+(possibly 113 logical 48-byte method records, still being worked out) are in this table.
+
+Next step: decompile the function pointers in a few records to see what they actually do, then
+try to work out the selector-hash algorithm (or just inspect each referenced function's body
+for memory-management-looking code) to identify which record is the real
+`MemoryUpcallsPrivateHandler` entry.
