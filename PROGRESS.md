@@ -6822,3 +6822,39 @@ real, traced mechanism with a clearly-stated remaining question, not a guess.
 TXM's own boot sequence verifies that region's authenticity (a signature, a measurement against
 a manifest, or an SPTM-enforced immutable mapping) before trusting any property read from it —
 especially this one.
+
+---
+
+## 2026-12-30 (continued tracing: TXM's own device-tree-region setup does ONLY bounds/overflow checks — no hash or signature of the device tree's contents visible at this layer; the real security boundary, if there is one, must be memory-ownership enforcement elsewhere, not checked yet)
+
+Found where TXM establishes its device-tree pointer/region (`FUN_fffffff017039c08`, identified via
+the "setup device tree range" log string). Its checks are:
+- A one-time-setup guard (panics if called twice).
+- The region's end address doesn't overflow.
+- The base pointer isn't null.
+- The base pointer is page-aligned.
+
+**That's all.** There is no hash comparison, no signature check, and no reference to any manifest
+or digest of the device tree's actual contents anywhere in this function — it only validates that
+the memory region describing *where* the device tree lives is well-formed, not that *what's in
+it* is authentic or unmodified. The pointer and size come in as plain parameters, trusted as
+given.
+
+**Being careful not to overclaim here**: this does not, by itself, mean TXM blindly trusts
+attacker-writable memory. Everywhere else in this project, Apple's actual security boundary for
+sensitive data has consistently turned out to be *memory ownership/typing enforced by SPTM*
+(a region being marked read-only and owned by a specific, non-attacker-reachable domain) rather
+than a cryptographic hash checked at the point of use — plausible and consistent with the
+architecture, but not yet directly confirmed *for this specific region*. The precise, concrete
+question this leaves, stated carefully: **is the physical memory region TXM is told is "the
+device tree" independently guaranteed, by SPTM's frame-typing system, to be owned by a trusted
+party and not writable by anything less privileged, at the point TXM reads `mix-n-match-
+prevention-status` from it?** If yes, this whole mix-and-match thread resolves safely, for the
+same reason everything else carefully checked in this project has turned out sound. If there's
+a gap — a window where the device tree's physical pages are still attacker-writable when TXM
+reads from them, or no such ownership check exists at all — this would be the real finding the
+user's "confirmed bypass" hint pointed toward.
+
+This is the exact next step to settle this, and it's now precisely scoped rather than open-ended:
+find what frame type/ownership the device-tree region's physical pages carry in SPTM, and when
+that gets established relative to when TXM reads from it.
