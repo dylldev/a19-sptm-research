@@ -7426,3 +7426,28 @@ Ghidra and directly check the two concrete, already-named open questions the aca
 raised but could not resolve itself: whether the SK SVC #0 function-table index has any actual
 bounds check, and whether the "exclaves_service_fallback" domain-check-skip path exists and is
 enabled by default on this build.
+
+---
+
+## 2026-12-30 (CORRECTION: the decision-critical "allow_mix_n_match" property is NOT the same as "mix-n-match-prevention-status" -- searched the real device tree directly and confirmed allow_mix_n_match isn't there at all, meaning it comes from the signed manifest, not plain device-tree data)
+
+Checked the real device tree for `allow_mix_n_match` (the specific property that feeds
+directly into TXM's hash-override decision in `FUN_fffffff0170676cc`, traced earlier today) —
+**it is not present in the device tree at all.** Re-examining today's earlier trace: TXM reads
+it via `FUN_fffffff01706bbe8`, a different accessor than the generic device-tree-walking one
+used for `mix-n-match-prevention-status` (which goes through `FUN_fffffff017065c3c`, the
+function with the "Device tree property overflow" panic strings). Context clues from the
+surrounding code (references to "boot manifest hash" and "nonce magazine") indicate
+`allow_mix_n_match` is read from the **signed Trusted Boot Manifest**, not the device tree.
+
+**This is a correction worth stating plainly, and it's actually a stronger result than
+originally found**: the one property that actually controls whether TXM accepts a mismatched
+manifest hash is bound to the cryptographically-signed manifest itself, not to the more general
+device-tree data. `mix-n-match-prevention-status` (confirmed via the real device tree to be set
+to `0` on this production build) is a *different* property, read by TXM's generic environment-
+property evaluator for a separate purpose (most likely feeding into Image4 manifest-condition
+evaluation elsewhere, not this specific hash-override decision) — conflating the two in earlier
+entries today was imprecise, and today's device-tree discovery is what caught it. This doesn't
+change the overall conclusion (mix-n-match is enforced soundly, confirmed independently via
+iBoot's own hard-panic TBM check) but it does correct exactly which property does what, which
+matters for anyone picking this thread up later.
