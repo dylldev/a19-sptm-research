@@ -7945,3 +7945,29 @@ Rather than leave "might be in a different binary" as a vague possibility, check
 real segment table, base `0xc0000000`) the same way found its own protocol descriptor at
 `0xc065c618`. Launched the identical scan (`bwrkcdqrb`, log `resolve_rt.log`) across
 `roottask`'s 784 null-protocol conformances to check for a match there instead.
+
+---
+
+## 2026-12-30 (roottask scan also complete: 0 matches there too. The "wrong binary" hypothesis is now ruled out; this closes the static-conformance-table search for MemoryUpcallsPrivateHandler in both candidate binaries)
+
+The `roottask` scan (`bwrkcdqrb`) finished: **0 matches** among its 784 null-protocol
+conformances either. Combined with sharedcache's 0/779, this rules out "wrong binary" as the
+explanation — neither of the two binaries that actually reference
+`MemoryUpcallsPrivateHandler` has a plain static conformance record for it in their
+`__swift5_proto` conformance tables.
+
+**Where this leaves the thread, stated plainly**: the handler almost certainly exists and is
+real (it's referenced by name in both binaries, and the broader upcall-handler pattern is
+well-established from today's other findings), but it is not wired up through the kind of
+static, compile-time protocol conformance this session's tooling can enumerate. The two
+remaining real possibilities, in order of likelihood: (1) it's a generic or conditionally
+Available conformance, which Swift intentionally omits from the static table and instead
+resolves through a runtime conformance-lookup call (`swift_conformsToProtocol` or similar) —
+consistent with the "Conditional, generic, resilient or missing static witness table is not
+decoded" status already seen on many entries; (2) the actual wiring happens through the
+Tightbeam IPC codegen layer (seen throughout today: `tb_codec.c`, the `exclaves_upcalls_v2_C.c`
+glue) rather than through Swift protocol conformance at all — i.e. the handler is dispatched by
+a generated C function table, with the Swift protocol only describing its *interface*, not its
+runtime binding. (2) fits the evidence better and is the more promising next-session lead:
+decompile the generated Tightbeam dispatch code directly (pure C, should xref normally) rather
+than continuing to chase Swift metadata for this specific handler.
