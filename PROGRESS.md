@@ -5487,3 +5487,19 @@ triple method. It validates the target FTE's type-class, bumps a dedicated refco
 `0x80a`, panicking as a genuine overflow guard if exceeded) before performing the actual TLB
 invalidation through a shared helper, then decrements it again afterward with an underflow guard,
 and follows the same correct release-cascade discipline seen throughout today. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_GUEST_STAGE2_TLBOP: confirms an interrupt-masking precondition, VNCR type/alignment validation, double-set guard, and overflow-checked refcounting around a guest stage-2 TLB invalidation; no bug)
+
+Confirmed `GUEST_STAGE2_TLBOP`'s real handler (`FUN_fffffff027115518`) via the dispatch-table-
+triple method. Requires interrupts to be fully masked on entry (panics otherwise), validates
+physical-address range, and — reusing the same VNCR/AVNCR (nested virtualization control
+register) pattern seen in `GUEST_DISPATCH` earlier today — checks both pointers' FTE type and
+page alignment, enforces a genuine double-set guard on the per-CPU "last VNCR/AVNCR" slots
+("already set" panic if non-zero), and increments both refcounts with an overflow guard before
+performing the real stage-2 TLB invalidation. No bug found.
+
+This completes individual review of all `GUEST_*` function IDs except the already-reviewed
+`GUEST_VA_TO_IPA`, `GUEST_DISPATCH`, and the still-null `GUEST_EXIT`. Continuing the sweep with
+the remaining `HIB_*` and `SPTM_TAG/SERIAL_*` operations.
