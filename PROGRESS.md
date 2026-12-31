@@ -7013,3 +7013,31 @@ claim) was the right call at the time — the claim wasn't yet checked — but c
 now gives a solid "yes, this is safe" rather than leaving it open. This mix-n-match thread is
 now fully closed: real mechanism found, real backing store identified, and its trust basis
 directly confirmed from Apple's own shipped firmware rather than assumed.
+
+---
+
+## 2026-12-30 (new asset note: obtained the real iBoot for this phone's exact build — a genuinely new capability for future sessions, with one known unknown flagged honestly: its real load address)
+
+Noting this clearly so a future session doesn't have to rediscover it: it's possible to pull
+individual firmware pieces (iBoot, iBEC, iBSS, etc.) straight out of Apple's public IPSW for
+this exact device/build (`iPhone18,3`, iOS 27.2, build 24B119) using `remotezip` against
+`https://updates.cdn-apple.com/2026FallFCS/fd6e15e5-2710-4a00-821d-215fdcf1af95/
+iPhone18,3_27.2_24B119_Restore.ipsw` (the public, signed, official URL — found via `ipsw.me`'s
+API, no login or payment needed, so this stays inside the project's $0 budget) — no need to
+download the full ~13GB file. `Firmware/all_flash/iBoot.v57.RELEASE.im4p` was the one pulled
+today; decompressed with the same `pyimg4` tool already used for SPTM/TXM. This gives direct
+access to the actual bootloader for this phone, not just the two monitors — a real gap this
+project didn't have filled before today, and the reason today's device-tree question could be
+settled with real evidence rather than left as an assumption.
+
+**One honest unknown, flagged rather than guessed**: this iBoot image was opened today only for
+a plain `strings` scan (no address context needed for that), using Ghidra's raw-binary loader
+with an unverified placeholder base address of 0x0 — not iBoot's real runtime load address,
+which has not been determined. Per this project's ground-truth rule, that address is marked
+explicitly unknown rather than guessed from older public writeups about different chip
+generations: using the wrong base would silently corrupt every pointer, xref, and string-
+reference calculation if deeper analysis (disassembly, call graphs) is attempted on this image.
+**Recipe for a future session**: find iBoot's real load address for this exact chip/build
+before doing anything beyond string-level searches — look for a fixed vector-table/reset-stub
+convention at a known early offset in the image, or an exported LocalPolicy/debug symbol that
+states it directly, rather than reusing an address seen in unrelated older research.
