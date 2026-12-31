@@ -8985,3 +8985,28 @@ attacker can't simply present an "unregistered" sensitive page to sidestep the c
 way to get a page into the "no restriction recorded" state is for it to genuinely never have
 been marked restricted in the first place, which is the intended, correct behavior, not a gap.
 Closing this specific sub-thread as examined and explained, not a vulnerability.
+
+---
+
+## 2026-12-31 (CORRECTION: sptm_tag_op was mislabeled. Decompiling the address I'd matched it to shows a trivial 3-line ASID-getter, not a tagging operation. Retracting that match and sptm_tag_papt_multipage's matching one.)
+
+While auditing `sptm_switch_root` (`0xfffffff027113200` -- read in full: ARM64 TTBR0/TCR/ASID
+switching logic with reserved-bit checks on its parameters and type validation on the root page
+table, no flaw found, consistent with everything else) I went on to decompile the address I had
+earlier matched to `sptm_tag_op` (`0xfffffff027114ca4`) to continue the audit, and it is **not**
+a tagging operation at all -- it's a trivial 3-line function that just reads back the current
+CPU's active ASID value from a per-CPU struct field. That cannot be the real `sptm_tag_op`,
+which the project's own earlier assertion-string evidence clearly ties to actual memory-tagging
+logic.
+
+**Correcting the record**: retracting the `sptm_tag_op` → `0xfffffff027114ca4` match (and, since
+`sptm_tag_papt_multipage` was matched to the same address earlier on the same reasoning, that
+one too). The real function containing those assertion strings must be a separate function
+without its own direct table entry -- most likely an internal helper that the actual
+table-registered tag operation calls into, which my "nearest preceding table address" heuristic
+mis-attributed to the wrong candidate in this instance. This brings the reliable confirmed-name
+count down to roughly 49-50 of 158 (removing 2 wrongly-claimed entries), and is a concrete
+example of exactly the kind of self-check this project's ground-truth rule exists for: better
+to retract a wrong claim than let it stand. Re-deriving the real `sptm_tag_op` table entry
+properly is a clearly scoped task for a future pass (trace the assertion strings' containing
+function by address range instead of by nearest-table-entry, then find what calls that function).
