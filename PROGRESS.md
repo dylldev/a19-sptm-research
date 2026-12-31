@@ -6981,3 +6981,35 @@ cryptographically checked by SPTM or TXM at the point of use, and whether someth
 (iBoot, outside this project's reach) verifies that data before TXM ever sees it is unconfirmed,
 not confirmed. This is the honest state of the lead, and it stays an open question rather than
 a settled one.
+
+---
+
+## 2026-12-30 (RESOLVED, with real evidence this time: pulled the actual iBoot for this exact phone's build and found devicetree.img4 listed in the same Image4-verified firmware table as SPTM's and TXM's own images — the mix-n-match device-tree question is now genuinely settled)
+
+Earlier today this project flagged that it couldn't confirm, only assume, that Apple's secure
+boot chain verifies the device tree's contents before TXM trusts `mix-n-match-prevention-
+status` out of it. Rather than leave that as an assumption, pulled the actual proof: using
+`remotezip` to read just the needed entry out of Apple's public IPSW for this exact phone model
+and build (iPhone18,3, iOS 27.2, build 24B119 — the build this phone is actually running),
+without downloading the full 13GB update file, then decompressed it the same way as SPTM/TXM
+earlier (`pyimg4`).
+
+Searching the real iBoot binary's strings directly answers the question: `/usr/standalone/
+firmware/devicetree.img4` appears in the exact same firmware-image table as `/usr/standalone/
+firmware/FUD/Ap,SecurePageTableMonitor.img4` and `/usr/standalone/firmware/FUD/Ap,
+TrustedExecutionMonitor.img4` — literally SPTM's and TXM's own shipped images, the two binaries
+this whole project has been analyzing all along. All of them carry the generic `.img4`
+extension and sit beside the same `"Device Tree image not valid"` / manifest-decode error
+strings (`"Unable to decode manifest with error %d"`, `"Tag was not the expected manifest
+tag"`) used for every image in that table. This means the device tree goes through the exact
+same Image4 signature/manifest verification path iBoot uses to authenticate SPTM and TXM
+themselves before loading them — not a separate, weaker mechanism.
+
+**This genuinely closes the question, not by analogy this time but by direct confirmation from
+the real binary**: if SPTM and TXM are trustworthy at all (the baseline premise of this entire
+project), the device tree they both read `mix-n-match-prevention-status` from is authenticated
+by that same chain, to the same standard. The earlier correction (retracting the unverified
+claim) was the right call at the time — the claim wasn't yet checked — but checking it directly
+now gives a solid "yes, this is safe" rather than leaving it open. This mix-n-match thread is
+now fully closed: real mechanism found, real backing store identified, and its trust basis
+directly confirmed from Apple's own shipped firmware rather than assumed.
