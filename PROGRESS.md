@@ -6563,3 +6563,35 @@ TXM's dead runtime exports, `dispatch_cmd_handler`'s domain/command table, and n
 this state machine), I'm treating the original "are missing SPTM handlers reachable" question as
 answered with high confidence: no, Apple's engineering convention in this codebase consistently
 guards against it, and nothing found today contradicts that.
+
+---
+
+## 2026-12-30 (CORRECTION: today's "SPTM dispatcher search" rediscovers ground an earlier session had already settled — reconciling the two)
+
+Went looking for where the generic code that "receives a function ID and calls the right one of
+the 38 SPTM handlers" actually lives, to connect today's big dispatch-engine find
+(`dispatch_cmd_handler`, the state machine) to this morning's handler-by-handler review. Checked
+old notes first and found the answer was already written down, from an earlier session, in the
+TXM entry-gate investigation: **TXM hands SPTM small, real trampoline code fragments at boot time,
+installed as the actual entry gates for incoming calls — not an ordinary function-pointer table
+reachable from inside SPTM's own code.** That's exactly why static analysis (xrefs, caller
+searches) can never find "the caller" of `RETYPE`'s handler or any of the other 37 — there isn't
+one in the normal sense. The call arrives through a call-gate stub installed at boot, not a `bl`
+instruction anywhere in SPTM's visible code.
+
+This means today's "SPTM dispatcher search, formally parked as unresolved" wasn't actually a new
+mystery — it was re-approaching a question an earlier session had already answered, just from a
+different entry point (I was looking for a function-pointer table call site; the earlier session
+had already established there isn't one, because the real mechanism is boot-installed call-gate
+code). Today's work on `dispatch_cmd_handler` and the cross-domain state machine is still real
+and newly confirmed (domain/command validation, the state machine's transition table, the actual
+SPTM<->TXM register-save context switch) — but it's a different layer: *domain-to-domain
+privilege transitions*, not the specific mechanism that routes an already-arrived SPTM call to
+one of the 38 named functions, which the call-gate finding already explains.
+
+Flagging this plainly rather than quietly dropping it: I should have checked the existing notes
+for "dispatch" / "call gate" before re-opening this as a fresh unsolved question this morning.
+No security conclusion from today changes as a result — the four null-check confirmations and the
+domain-switch primitive are all independently real findings — but the specific "where's the
+38-function dispatch" thread is now correctly understood as already closed by prior work, not a
+loose end needing further search.
