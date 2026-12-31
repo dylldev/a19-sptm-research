@@ -8879,3 +8879,26 @@ session -- consistent with it being the literal last line of defense for memory-
 confusion. The two new bitmap tables (`0x1b218`/`0x1b238`, permission-transition
 compatibility) are themselves a worthwhile new structure to study later, parallel to the
 retype-legality bitmap characterized earlier tonight.
+
+---
+
+## 2026-12-31 (Audited sptm_unmap_table -- the matching counterpart to map_page. Same rigor, no flaw found. Confirms a real, important safety invariant: a page table can only be unmapped/freed once verified completely empty)
+
+Read `sptm_unmap_table` (`0xfffffff02710dd7c`) in full. Key points:
+- Validates the target level is in bounds for the root table type before doing anything.
+- Before actually freeing the child page table, it **reads back and checks every single entry
+  in that table against the exact expected "already cleared" pattern, one at a time, and panics
+  immediately if any entry doesn't match** -- meaning SPTM will never free or reuse a page table
+  that still has live mappings inside it, even accidentally. This is exactly the kind of check
+  whose absence would cause a real use-after-free-style vulnerability (a freed table still
+  reachable through a stale mapping), and it's present and strict.
+- Does the actual table-clearing with correct cache/TLB invalidation barriers in the right
+  order (clear entries → barrier → invalidate TLB → barrier → release reference).
+- Reference-count decrementing uses the same overflow/underflow-safe pattern seen in
+  `sptm_map_page`.
+
+**No flaw found.** Both halves of the map/unmap pair -- the two single most consequential
+operations in SPTM -- have now been read in full depth tonight, and both are rigorously
+defended. Moving to audit one of the DART (external device memory controller) operations next,
+since that's a different, not-yet-examined subsystem with its own attack surface (a compromised
+or misbehaving hardware peripheral trying to access memory it shouldn't).
