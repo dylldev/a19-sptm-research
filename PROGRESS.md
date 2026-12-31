@@ -6193,3 +6193,29 @@ This narrows today's open mix-and-match question to exactly one thing: whether
 entirely that I haven't found. Still unconfirmed (its only known caller is in an unrelated part
 of the binary), and still the single best lead to pick up first next session — but the part of
 the question that would have been most worrying (a backwards fuse check) is now ruled out.
+
+---
+
+## 2026-12-30 (CORRECTION: the fuse-check function is NOT the mix-and-match callback — it's registered in TXM's per-nonce-type entitlement table instead)
+
+Found where `FUN_fffffff017068a6c` (the research/production-fuse check, now confirmed correct
+at the instruction level) is actually registered: reading the raw bytes around its one known
+caller address revealed a repeating table structure, each entry holding a tag, an entitlement-
+string pointer, some small type/size fields, and a callback function pointer. The entitlement
+strings in the entries immediately around our function are `com.apple.private.img4.nonce.cryptex`
+and `com.apple.private.img4.nonce.ddi` — this is TXM's **per-nonce-type entitlement/access
+table** (one row per `com.apple.private.img4.nonce.*` domain found in strings earlier today),
+not the Image4 trust-evaluation "environment" object I was originally trying to trace for the
+mix-and-match callback.
+
+Retracting the implied connection from the last two entries: `FUN_fffffff017068a6c` is a real,
+correctly-gated fuse check, but it gates *nonce-domain access by entitlement*, not the manifest-
+chain mix-and-match exemption. The actual function backing "environment enables mix-and-match"
+(the `+0x30` slot on Image4's environment object) is still unidentified — this was a wrong trail,
+caught before being stated as settled, not after.
+
+Given the effort already spent chasing this one lead without landing it, and the genuine risk of
+compounding a wrong guess under time pressure, logging this as the clearest unresolved thread for
+a dedicated future session (ideally starting from where the Image4 "environment" object itself is
+constructed and its `+0x30` slot populated, rather than searching outward from fuse-related
+strings) rather than continuing to guess at connections right now.
