@@ -6917,3 +6917,38 @@ its actual load address. No decision logic, nothing TXM-specific, no further lea
 closes out the `entry` function's helper review — all four are now accounted for (one-time
 global init, the large parameter-copy block, the `__bootcode` svc trampolines, and this generic
 relocation routine).
+
+---
+
+## 2026-12-30 (end-of-day consolidated status — searched SPTM for any TXM/__bootcode-segment-specific handling; found none, which is consistent with, not contrary to, the "generic frame-typing path" hypothesis)
+
+Searched SPTM for any string referencing boot-code segments by name or anything TXM-specific
+about segment handling. Found nothing. This is the expected result if `__bootcode`/`__TEXT_
+BOOT_EXEC` really is governed by SPTM's ordinary, generic per-image frame-typing path (assigning
+whatever type a kernel-collection image's segments are declared with, the same way for every
+image SPTM loads) rather than needing special-cased code — a generic mechanism wouldn't need to
+name the segment. This doesn't prove the hypothesis, but it removes the alternative explanation
+(a dedicated, findable TXM-boot-segment-specific check) that would have been the clearest sign
+of something *not* generic. The remaining way to settle this fully — finding exactly where
+SPTM's image-loader assigns initial frame types per-segment and confirming `__bootcode` gets a
+type that's actually locked post-boot — is unchanged from before and still the precise next step
+if this thread is picked up again.
+
+**Today's full session, summarized**: found and fully traced SPTM's real top-level dispatch
+handler and its cross-domain state machine (four independent confirmations of a careful
+null-check-before-dispatch convention); verified the SPTM dispatch-table registration mechanism
+is not runtime-abusable; closed the `UNCONDEMN_LEAF_TABLE` handler review; traced TXM's
+mix-n-match policy all the way to its real source (a device-tree property, not a hardware fuse)
+and gave a reasoned, honestly-hedged conclusion about why that's most likely still safe; fully
+reviewed TXM's thread/stack-management `entry` function and all four of its helpers (one-time
+init, parameter copy, `__bootcode` svc trampolines, generic pointer relocation) with no security
+issues found; and closed two self-caught mistakes (the fuse-check/mix-n-match misattribution,
+and the numeric-panic-ID theory) with honest corrections rather than letting them stand
+uncorrected. No new exploitable bug was confirmed today — every concretely-checkable mechanism
+this session actually got hands on turned out sound, which narrows, rather than widens, where an
+undisclosed bypass could still be hiding. The sharpest genuinely open threads remain: (1) the
+Image4 mix-and-match *environment*-callback registration site (`+0x30` slot, still not found
+after 5 attempts across today and earlier), (2) whether `__bootcode`'s pages are actually
+unmapped/retyped after boot (reasoned likely yes, not proven), and (3) the individual nonce-
+exemption assignments in TXM's 15-entry anti-replay table (blocked on missing Apple reference
+data).
