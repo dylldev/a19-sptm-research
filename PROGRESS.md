@@ -5456,3 +5456,15 @@ function IDs documented earlier remain a genuine, unresolved open question — j
 make further progress on right now without a different approach (e.g. finding the dispatcher via
 TXM's side of the XNU<->TXM hop mechanism already mapped earlier today, which might reveal the
 calling convention SPTM's own dispatcher shares).
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNMAP_DISJOINT: a shared-region-disjoin state-machine step with proper state-transition and sentinel-ID guards; no bug)
+
+Confirmed `UNMAP_DISJOINT`'s real handler (`FUN_fffffff02711182c`) via the dispatch-table-triple
+method. This operates on the same "shared region ID" state machine already seen in
+`CONFIGURE_SHAREDREGION`/`NEST_REGION`/`UNNEST_REGION`: confirms each state transition
+(unconfigured -> configuring -> configured) is checked explicitly with a panic on any unexpected
+value, rejects the `0xff` "unassigned" sentinel shared-region ID with the same message seen in
+`NEST_REGION` earlier, and validates the owning FTE's type-class before reading its type-specific
+data, matching the consistent validation style seen throughout today's review. No bug found.
