@@ -9695,3 +9695,25 @@ a corrected `sptm_tag_op`, a newly-found VNCR context-switch function, and now t
 restore routine), three self-caught-and-corrected mistakes logged honestly rather than left
 standing, and one clearly-scoped, high-value open thread (the hibernate HMAC key's provenance)
 to pick up next.
+
+---
+
+## 2026-12-31 (Fully decoded and structured all 28 rows of TXM's manifest-type table -- confirms, with real parsed data this time rather than a read-through, that it's ordinary type/tag bookkeeping with no separate nonce-exemption flag)
+
+Parsed the complete `DAT_fffffff017020678` table into its 24-byte rows (28 valid entries,
+`0x00`-`0x1b`, exactly matching the bound already established from the evaluator's own code --
+row `0x1c` reads as garbage, confirming the table truly ends at `0x1b`). Each row has four
+clean fields: a small integer type code (values like `256`, `261`-`264`, `269`-`271`, `512`,
+`514`, or the sentinel `0xffff` for a handful of default/wildcard rows), a second field that is
+almost always the "unset" sentinel `-1` (consistent with this project's established unset-vs-
+real-zero convention), the real 4-character Image4 tag name (`srtd`, `srtl`, `vdrt`, `bbrt`,
+`scrt`, `acrt`, `bart`, `dctg`, `rcrt`), and a monotonically increasing string-pool offset
+paired with a size/class flag (`0x100000`, `0x300000`, or `0x600000`).
+
+**This closes the thread with real parsed structure, not just a qualitative read**: there is no
+separate boolean field anywhere in the row that could plausibly be "skip anti-replay
+enforcement for this type" -- every field is accounted for as ordinary type-code/tag-name/
+string-pool/size-class bookkeeping. Combined with the earlier finding that different manifest
+types are legitimately allowed different nonce requirements by Apple's own public Image4 design,
+this fully and concretely retires the "bit 0" lead from several entries back: it was ordinary
+per-type configuration, fully mapped out now, not a special case or a flaw.
