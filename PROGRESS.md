@@ -7934,3 +7934,14 @@ case) — this took the entire session to nail down and is the real technical yi
 work, independent of whether this one specific handler turns up. Closing this specific sub-thread
 honestly as "searched exhaustively in the one place it was expected, not found there" rather than
 leaving it as a vague "still looking."
+
+---
+
+## 2026-12-30 (Checking the "different binary" possibility immediately: roottask has its own MemoryUpcallsPrivateHandler protocol descriptor too, at a different address since it's a separate Mach-O; scanning its 784 null conformances now)
+
+Rather than leave "might be in a different binary" as a vague possibility, checked it directly.
+`roottask` has its own copy of the plain `MemoryUpcallsPrivateHandler\0` name string (at
+`0xc051e440`), and walking its own `__swift5_protos` array (`0xc0669150`-`0xc06695ec`, from its
+real segment table, base `0xc0000000`) the same way found its own protocol descriptor at
+`0xc065c618`. Launched the identical scan (`bwrkcdqrb`, log `resolve_rt.log`) across
+`roottask`'s 784 null-protocol conformances to check for a match there instead.
