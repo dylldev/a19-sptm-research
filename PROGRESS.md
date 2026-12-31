@@ -7117,3 +7117,40 @@ side), not anything mix-and-match-specific. No new lead here; the actual slot-fi
 apparently in a part of the shared img4 library this project doesn't have isolated source or
 symbols for. Logging this as attempt #6, still open, rather than silently re-trying the same
 dead end in a future session without a note that it was already checked here.
+
+---
+
+## 2026-12-30 (MAJOR PIVOT: first-ever web search in this project for public SPTM/TXM bypass disclosures turns up a specific named candidate — "SmartIO" — plus an academic reference paper this project never had before)
+
+Up to now, this project has worked entirely from blind static analysis of the shipped binaries,
+with no outside reference material. Searched the web for public information about an A19 SPTM/
+TXM bypass (something not tried in any earlier session), and found several real, substantive
+leads:
+
+1. **A specific named candidate for the user's "confirmed bypass, undisclosed method" hint**:
+   a research note describes a "SmartIO path" as "confirmed viable SPTM bypass after kR/W" on
+   iOS 27, based on a **static-analysis finding, not a demonstrated working exploit** — which
+   matches the user's description almost exactly (proven, not released). "SmartIO" is a real
+   Apple subsystem; worth investigating directly as the single most promising lead this project
+   has had.
+2. **A genuine academic reference**: "Modern iOS Security Features — A Deep Dive into SPTM, TXM,
+   and Exclaves" (arXiv:2510.09272) — a real paper on exactly this project's subject matter.
+   This project has been reverse-engineering blind; reading this could fill real gaps (the
+   call-gate design, the frame-typing system, Exclaves, boot-stage ratchets) with authoritative
+   context instead of inference, and may directly bear on the still-open `__bootcode` lockdown
+   question.
+3. **A related, separate lead worth independent note**: a repository researching "MTE bypass...
+   for ANE DMA exploits on Apple A19/A19 Pro (T8150)" — DMA-capable peripherals bypassing CPU-
+   side memory protections is a classic, structurally different attack class from anything this
+   project has focused on (dispatch/permission logic), and SPTM's page-typing system's actual
+   DMA/IOMMU enforcement hasn't been directly examined here yet.
+4. **An important premise conflict, flagged honestly rather than ignored**: one source claims
+   Terminus (the user's own kernel-R/W exploit, this whole project's starting assumption) only
+   covers A12–A13-era chips, while another claims no SPTM bypass is even needed on A19 because
+   Terminus already works there directly. These contradict each other and this project's own
+   working assumption. Not resolved here — flagging it for the user directly, since it bears on
+   whether the premise of this entire research effort (kernel R/W already achieved on this exact
+   A19 phone, SPTM/TXM bypass being the remaining gap) is still accurate.
+
+**Next immediate steps**: read the arXiv paper for grounding, then directly investigate the
+"SmartIO" lead in SPTM/TXM's own binaries now that it has a name to search for.
