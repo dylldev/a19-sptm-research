@@ -6437,3 +6437,41 @@ rather than an open-ended "needs more digging": the open question is now "is `__
 answerable question for a future session (checking TXM's boot-completion code for whether it
 explicitly revokes execute permission on these segments, a known hardening pattern on Apple
 platforms) rather than continued blind tracing.
+
+---
+
+## 2026-12-30 (MAJOR: found SPTM's real top-level command dispatcher, `FUN_fffffff027104618` — this is `dispatch_cmd_handler` by its own panic string — and it conclusively answers today's original null-handler question: YES, it checks)
+
+Climbing one level further up the caller chain from the "request-type demultiplexer" found a few
+steps ago finally reached it: `FUN_fffffff027104618`. Its own panic string names it directly —
+`"[SPTM Dispatch] Invalid calling domain in dispatch_cmd_handler..."` — so this is genuinely
+SPTM's real, single top-level entry point for dispatching a cross-domain call to the right
+handler, the thing three separate attempts earlier today (exported `__start`, the exception-
+vector table, and the first caller checked in the cross-domain engine's caller list) failed to
+find.
+
+Walked its logic completely:
+- Validates the caller-supplied "calling exec mode" is in range (0-7) — panics otherwise.
+- Maps that mode to a "calling domain type" byte via a fixed lookup table.
+- Validates a "hop count" (cross-domain call nesting depth) is in range (0-2) — panics otherwise
+  — and records call-stack bookkeeping for it.
+- Confirms SPTM is in its expected active mode (a specific sentinel value) before doing the real
+  dispatch; if not, forwards the request through the request-type demultiplexer found earlier and
+  retries, rather than failing unsafely.
+- Validates the mapped domain type is in range (0-4) — panics otherwise.
+- Validates the dispatch command id is in range (0-6) — panics otherwise.
+- **Looks up the real handler function pointer from a 2-D table indexed by [command id][domain
+  type], explicitly checks it is not null, and only then calls it — if the slot is null, it
+  panics instead of calling through a null pointer.**
+
+That last point directly and conclusively answers the question this whole investigation started
+from this morning (whether SPTM's dispatch mechanism checks for a null/missing handler before
+calling it, given 6 of 38 SPTM function IDs were confirmed to be null-handler stubs): **yes, at
+the real top-level dispatcher, every handler slot is null-checked before use.** This is now
+directly confirmed at the actual dispatch site, not inferred by analogy from other tables as all
+of today's earlier supporting evidence was (SPTM's cross-domain engine's own convention, TXM's
+dead `_txm_runtime_*` exports, TXM's identity-type dispatcher's `-1` sentinel). No path from a
+missing handler to an unchecked call exists in this function.
+
+This also formally resolves the SPTM dispatcher search parked earlier today as genuinely found,
+not just further narrowed — closing out the oldest open thread from this whole session.
