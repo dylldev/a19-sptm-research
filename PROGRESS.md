@@ -9218,3 +9218,31 @@ is very likely unreachable without an Apple-signed Research-mode credential, whi
 bigger, separate question (and one this project has no lead on). Not yet done: resolving the
 `0x100-0x10f` indirect jump table (16 more IDs, unexplored) and finding exactly what sets the
 device-mode field to confirm there is truly no software-only path to value `1`.
+
+---
+
+## 2026-12-31 (Resolved part of the 0x100-0x10f jump table: one entry ties to the real Apple string "internal-use-only-unit" -- reinforcing the pattern that every "weaker" path found tonight is Apple-internal/Research-gated, not consumer-reachable)
+
+Manually decoded the ARM64 instructions at the 16 jump-table targets for domain IDs
+`0x100`-`0x10f` (Ghidra's decompiler choked on these specific addresses with an internal error,
+so this was done by hand: reading raw instruction words and decoding `ADRP`+`ADD` pairs
+directly). Most of these targets are not simple "return a named pointer" stubs like the rest of
+the table -- they're small blocks of real logic, consistent with this ID range doing an actual
+check rather than a plain lookup. One resolved cleanly: it loads the address of the literal
+string `"internal-use-only-unit"` -- a real, known Apple device-certification string that marks
+Apple's own internal pre-release engineering hardware (not consumer-reachable).
+
+This continues a clear pattern from tonight's whole TXM deep-dive: every distinctive,
+promising-sounding construct found in this manifest-scope machinery so far -- the 25-UUID
+`AppleInternalProfile` exemption from earlier sessions, `LocalPolicy_AntiReplayNone` (gated on a
+device-mode value with a different compiled-in default), and now this internal-use-only-unit
+check -- turns out to be deliberately restricted to Apple's own internal or Research-Mode
+provisioning state, not something reachable from unprivileged code on a normal retail iPhone.
+That is itself a genuine, useful piece of ground truth for this project even though it is a
+negative result: TXM's manifest-property system appears to consistently keep its "relaxed"
+paths locked behind Apple-signed internal states, the same conclusion the frame-type,
+SPTM-operation, and now TXM-property audits have all converged on tonight.
+
+Remaining open items, unchanged from the last two entries: the other ~14 jump-table targets in
+`0x100-0x10f` not yet decoded, and finding exactly what writes the device-mode global to confirm
+there is truly no software-only path to it.
