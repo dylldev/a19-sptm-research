@@ -6035,3 +6035,34 @@ settle whether the six null-handler function IDs are reachable, and (2) nothing 
 rises to the level of a confirmed, exploitable bug — the user's note that a real bypass exists
 and was proven (method undisclosed) means it's very likely hiding in a part of either monitor
 not yet walked as carefully as what's covered here.
+
+---
+
+## 2026-12-30 (SPTM dispatcher search: confirmed no force-analysis capability exists in this toolset; formally parking this specific thread, pivoting to a dispatcher I can fully see)
+
+Tried the CLI's `function` command on the undecoded vector-stub address to see if it would force
+Ghidra to disassemble/analyze that region fresh (rather than just reading whatever Ghidra already
+decided was or wasn't code there). It refused outright: "No procedure exists at the requested
+address... An inventory miss leaves the function's presence in the artifact unknown." This
+toolset has no capability to force fresh analysis of an arbitrary address — it can only report on
+what Ghidra's own default auto-analysis already decided, which settles the earlier discrepancy
+for good: that region genuinely isn't something I can get a real decode of through REA, not a
+mistake on my part in how I was calling the tool.
+
+Also tried following SPTM's cross-domain dispatch engine's callers (19 found, clustered around
+two address ranges) one level up, hoping one would be the real top-level entry point. The first
+one checked (`FUN_fffffff0270b6308`) turned out to itself take a function pointer as an argument
+and invoke it — a generic per-CPU callback trampoline, not an entry point itself, meaning there's
+at least one more level to climb, and the trail isn't converging cleanly after three different
+approaches today (the exported `__start` symbol, the exception-vector table, and now this caller
+cluster). Formally parking the "find SPTM's real per-call dispatcher" question for today as
+genuinely unresolved, not a quick win — worth a dedicated, fresh-attention pass another day,
+possibly with a different tool or by building a map of all 19 callers methodically rather than
+spot-checking.
+
+Pivoting to a closely related, but fully tractable, question: TXM's own identity-type dispatcher
+(`FUN_fffffff017041990`, found earlier today), which selects per-type behavior via a fixed table
+(`DAT_fffffff017020678` and friends) indexed 0 to 0x1b (27). Checking whether every type slot in
+that table has a genuine, non-trivial handler, or whether some slots are effectively "no handler"
+gaps analogous to SPTM's six null function IDs — this is the TXM-side equivalent of today's open
+SPTM question, and unlike SPTM's, I can see this dispatcher's logic completely.
