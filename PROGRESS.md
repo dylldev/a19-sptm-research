@@ -9667,3 +9667,31 @@ it works here has not been confirmed; finding where this HMAC's key material act
 from (trace backward from the context buffer at `lVar28+0x698`/`0x640`, likely set up earlier in
 boot, outside this specific function) is the precise, bounded next step for whoever picks up
 this specific lead.
+
+---
+
+## 2026-12-31 (Ruled out one candidate for the hibernate HMAC key-derivation call: it's just pointer relocation, unrelated -- the real key source is still unlocated; honest end-of-session checkpoint)
+
+Checked the one remaining unexamined call at the very top of the hibernate-restore function
+(`FUN_fffffff0270cdd48`) as a candidate for where the HMAC key/context might be set up. It is
+not: this is a completely unrelated, mundane routine that re-bases (fixes up) chained-fixup
+pointers inside the just-restored hibernate image's own memory pages -- the same kind of pointer
+relocation a dynamic loader does, needed because the resumed pages were saved at a possibly
+different load address. Ruling this out cleanly rather than leaving it ambiguous.
+
+**End-of-session state for this specific thread**: the hibernate-resume HMAC verification is
+real, thorough on content-integrity, and confirmed free of any explicit replay-protection
+language in its own code -- but where its actual key material comes from, and whether that key
+is freshly bound to the current boot session (which would be the legitimate way Apple prevents
+resuming a stale-but-valid image), is still genuinely unresolved and is the precise, bounded
+target for the next continuation of this thread: trace backward from the HMAC context buffer
+(`lVar28+0x698`/`+0x640` inside `FUN_fffffff027107be4`) to find where it is first populated,
+rather than assuming either a flaw or a clean bill of health.
+
+This caps a long, productive session: major new structural ground truth recovered across both
+SPTM and TXM (the 158-entry SPTM operation table, the frame-type lockdown bitmaps, TXM's
+manifest-scope registry and Research-Mode gate, the real `mix-n-match-prevention-status` check,
+a corrected `sptm_tag_op`, a newly-found VNCR context-switch function, and now the hibernate-
+restore routine), three self-caught-and-corrected mistakes logged honestly rather than left
+standing, and one clearly-scoped, high-value open thread (the hibernate HMAC key's provenance)
+to pick up next.
