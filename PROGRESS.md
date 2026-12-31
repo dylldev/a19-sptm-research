@@ -9330,3 +9330,34 @@ caught before being reported as a finding rather than after. The open, concrete 
 back to where it was two entries ago: finding what ultimately decides, and whether anything
 short of Apple's own signed manifest can set, the `mix-n-match-prevention-status` property
 value itself to `0`.
+
+---
+
+## 2026-12-31 (Found the real source of mix-n-match-prevention-status: it's a device-tree property, read by TXM's own hand-rolled device-tree parser. This is the most important open question for next session: is this specific device-tree view covered by the secure-boot signature chain, or is there a gap.)
+
+Traced the property lookup one more layer down (`FUN_fffffff017065c1c` ->
+`FUN_fffffff017065c3c`). This bottom function is TXM's own device-tree parser: a raw linear
+scan through a device-tree blob, string-comparing property names one at a time, with real,
+explicit bounds checks and fail-closed panics on bad data (`"Device tree property overflow"`,
+`"Device tree pointer outside of device tree region"`). **This confirms the actual source of
+`mix-n-match-prevention-status`: it is a property stored in the device tree** -- the data
+structure iBoot/the boot chain hands to TXM at startup -- not something computed, not a
+TXM-internal constant, and not directly tied to the Image4 manifest's own signed property list.
+
+**This is the single most important open question coming out of tonight's work, stated
+precisely rather than answered prematurely**: on Apple's secure boot chain, each stage normally
+verifies the next stage's data, device tree included, as part of its own signature check --
+but I have not verified in this session whether *this specific device-tree view*, as TXM reads
+it, is covered by that chain, or whether there is any earlier, lower-trust point (a boot
+argument, an NVRAM variable, or a stage that assembles this blob before the final signature
+covers it) that could let this property's value differ from what the signed manifest intends.
+Confirming or ruling that out is exactly the next concrete step for a future session: find
+where TXM's device-tree blob pointer is first set (handed in from whatever called TXM at boot,
+most likely iBoot or the kernel's own TXM-bootstrap path) and whether its hash is checked
+against anything Apple-signed before TXM starts reading properties out of it.
+
+Session summary for continuity: found and precisely located the real `mix-n-match-prevention-status`
+check (verified live, not dead), traced its property lookup down to TXM's device-tree parser,
+and identified the exact next question (device-tree chain-of-trust coverage) without overclaiming
+an answer either way. This is real, concrete progress toward the project's original goal, stated
+honestly at the edge of what was actually confirmed tonight.
