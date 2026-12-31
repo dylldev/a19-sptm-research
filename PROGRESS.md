@@ -5669,3 +5669,25 @@ proof, and finding and reading the actual per-function-ID dispatcher is still th
 settle it conclusively. That remains the clearest concrete lead for a future session to pick up,
 along with trying a tool capable of forcing Ghidra analysis over the as-yet-undisassembled
 exception-vector region.
+
+---
+
+## 2026-12-30 (follow-up on HIB_FINALIZE_NON_WIRED's write primitive: its lookup tables trace back to the same one-time boot-setup pattern seen elsewhere today, moderate confidence they are not runtime-attacker-controlled, though not exhaustively proven)
+
+Followed up on the `HIB_FINALIZE_NON_WIRED` write primitive flagged earlier for a deeper pass.
+Traced where its second lookup table's base/count values (`DAT_fffffff0270acfe8`/
+`DAT_fffffff0270acff0`) come from: a setup function (`FUN_fffffff0270d1a8c`) that looks up a
+named kernel-collection region ("AuxKC-le", the same naming convention as `AUTH_USER_POINTER`'s
+earlier-found "BootKC-rx" lookup) and copies several such table pointers, including these two,
+into a consolidated per-boot structure alongside other one-time setup state, immediately before
+reading a system identification register and setting a "setup complete" flag bit. This did not
+reach the literal first write to `DAT_fffffff0270acfe8`/`acff0` themselves (they are read and
+forwarded here, not originally written in this function), so this is not a fully exhaustive
+proof — but the surrounding pattern (named-region lookup, consolidated one-time setup structure,
+a completion flag set at the very end) is the same shape confirmed as boot-only and non-reentrant
+in several other functions reviewed today (`HIB_BEGIN`, `AUTH_USER_POINTER`, `SPTM_SERIAL_PUTC`).
+This gives moderate, reasoned confidence that `HIB_FINALIZE_NON_WIRED`'s bounds tables are fixed
+at boot and not something a runtime caller could manipulate, which would meaningfully reduce
+concern about its write primitive — but it is explicitly not confirmed to the same standard as
+today's fully-instruction-verified findings, and is left as a noted, lower-confidence conclusion
+rather than a closed item.
