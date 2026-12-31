@@ -7583,3 +7583,27 @@ what capabilities of that type should legitimately carry, which requires more co
 PMM object-type enum than a single read gives. Recording this precisely as the boundary found
 and the next specific check, rather than either overclaiming safety or treating it as still
 fully open.
+
+---
+
+## 2026-12-30 (honest depth-limit reached on pmm_exclave: the object-allocation core is real, well-guarded code, but too low-level and struct-dependent to safely audit further without recovering its data structures first)
+
+Followed the type-rights path one level deeper into the actual object-allocation function
+(`FUN_080019c0`, reached from the type dispatch in `client_mint_object`). It's dense, low-level
+free-list/linked-structure manipulation on raw memory — the kind of code that manages Allocate-
+an-object-of-this-type-from-this-parent-frame. It does have real bounds checks throughout
+(several `SoftwareBreakpoint` hard-aborts guarding pointer-range violations, like
+`puVar19 < puVar13`), and a runtime type-count check in addition to the compile-time
+`MAX_OBJECT_TYPES` bound confirmed earlier — both signs of the same careful, defensive style
+seen everywhere else in this project's SPTM/TXM work.
+
+**Stating the limit plainly rather than guessing past it**: going further into this function
+safely would mean recovering the real layout of the structures it's walking (the fields
+accessed as raw offsets like `param_2+8`, `puVar13+2`, etc.) — this project's own ground-truth
+rule is explicit that build-dependent structure layout must be traceable to something concrete,
+not invented from staring at offsets. Doing that properly for this binary is a real, multi-step
+task (symbol recovery, DWARF if any debug info survives, or structural inference checked
+against multiple call sites) that deserves dedicated time, not a guess squeezed into this
+session. Recording this as the honest edge of what today's pmm_exclave work established: real
+code, real bounds checks, nothing wrong spotted, but a deeper audit needs proper structure
+recovery first.
