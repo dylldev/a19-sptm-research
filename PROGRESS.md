@@ -7774,3 +7774,19 @@ this file specifically needs the longer `REA_GHIDRA_STARTUP_TIMEOUT_MS=900000` /
 decode must be wrong" when the real cause was simply running out of time — an unforced error on
 my part. Re-running the exact same read now with the correct settings to get the real answer
 before drawing any conclusion about the chained-fixup math.
+
+---
+
+## 2026-12-30 (pmm_exclave confirmed: this is Apple's own "pmm-server" from ExclavePlatform, source path recovered directly from an embedded build path string; frame allocator has explicit, named preconditions matching everything else found today)
+
+A broader string sweep of `pmm_exclave` turned up its real embedded build path:
+`Sources/ExclavePlatform_services_exclavecore/pmm-server/src/frame.c` — confirming this is
+Apple's own "pmm-server" component (Physical Memory Manager server) from the `ExclavePlatform`
+source tree, not a guess about what it does. Its core `frame_alloc` function has explicit
+precondition-style assertions visible as strings: `type != L4_Type_Untyped`,
+`xrt__plat_objBits(type) == L4_FrameSizeBits || !is_finaltype`, and separate boot-time checks
+rejecting overlapping or duplicate untyped-memory regions (`"received two untypeds that cover
+the same type"`). Same pattern as everything else audited today: named, fail-closed invariant
+checks at every step rather than silent assumptions. No new concern raised; this strengthens
+rather than changes the "no flaw spotted yet, audit not complete" status already logged for
+this component.
