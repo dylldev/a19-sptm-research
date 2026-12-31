@@ -5359,3 +5359,14 @@ Continuing the sweep: `UPDATE_DISJOINT, UNMAP_REGION, UNMAP_DISJOINT,
 UPDATE_DISJOINT_MULTIPAGE, GUEST_STAGE1_TLBOP, GUEST_STAGE2_TLBOP, HIB_VERIFY_HASH_NON_WIRED,
 HIB_FINALIZE_NON_WIRED, SPTM_TAG_PAPT_MULTIPAGE, SPTM_UNTAG_PAPT_MULTIPAGE, SPTM_SERIAL_PUTC,
 SPTM_SERIAL_DISABLE, OUTPUT_AREA` remain, plus locating the real per-call dispatcher.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNMAP_REGION: a pure passthrough to the already-audited shared core; inherits its safety; no bug)
+
+Confirmed `UNMAP_REGION`'s real handler (`0xfffffff027111224`) via the dispatch-table-triple
+method. It is a pure, zero-validation passthrough directly into the shared core routine
+(`FUN_fffffff027110990`) already fully reviewed for `SLIDE_REGION`/`UPDATE_REGION` — unlike
+`UPDATE_REGION`, it adds no permission-flags check of its own before calling in, but the shared
+core itself independently validates address range, alignment, and callback-pointer validity
+regardless of caller, so this inherits that already-confirmed safety. No bug found.
