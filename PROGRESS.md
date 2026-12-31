@@ -6709,3 +6709,29 @@ only if a capability flag and a hardware feature-bit check both pass, writes one
 into a fixed low-level register offset. No locking or page-table logic of any kind — a tiny,
 correctly-scoped, boot-only configuration step. No bug; this closes the last specific item named
 as genuinely unreviewed in that earlier correction.
+
+---
+
+## 2026-12-30 (connects two threads: the __bootcode svc trampolines are confirmed called during TXM's normal one-time boot finalization, reporting research-configuration/fuse state up to SPTM — not an arbitrary runtime primitive)
+
+Decompiled the one remaining uninspected call in TXM's main boot-finalization function
+(`FUN_fffffff017033e50` — already identified in an earlier session as the function that registers
+TXM's call gates with SPTM, confirmed again here by seeing the exact same two registration calls).
+Right after logging several boot-identity values (build variant, silicon fusing, "research
+configuration", "extended research configuration"), it calls `FUN_fffffff01703aec8`, which in
+turn calls `FUN_fffffff017084290` — one of the four `__bootcode`-segment `svc`-based mode-
+transition trampolines found earlier today during the thread-management investigation.
+
+This directly answers part of that earlier open question: these trampolines are not orphaned,
+unreachable code — they are genuinely invoked, but only once, from TXM's normal one-time boot
+sequence, specifically to hand TXM's research-configuration/fuse-derived state up to SPTM as part
+of finishing boot. Combined with everything already independently confirmed about this whole
+project's one-way bootstrap-stage ratchet (no stage can be re-entered or re-announced once
+passed), this is consistent with — and adds a concrete, traced example to — the reasoned
+conclusion from earlier today that boot-only code in TXM is correctly scoped and not available
+to a post-boot caller, trusted or untrusted alike.
+
+This doesn't fully close the broader `__bootcode` lockdown question (the exact mechanism that
+would reject a *second* call to these specific trampolines after boot still hasn't been directly
+traced), but it meaningfully strengthens it with a real, confirmed call site rather than only
+analogy, and ties together two previously-separate threads from today's work.
