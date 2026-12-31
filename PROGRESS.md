@@ -8772,3 +8772,26 @@ than implying the table will be fully named tonight.
 Running total: roughly 39 of 158 (about 25%) now attributed to real names, with every DART
 operation attempted so far successfully matched. Continuing with the remaining UAT, cputrace,
 hibernation, and IO-filter clusters in further batches.
+
+---
+
+## 2026-12-31 (All 10 remaining UAT operations matched. Running total ~49 of 158, roughly one third of SPTM's public API now named)
+
+- `sptm_uat_map_continue` → `0xfffffff0270c9f9c`
+- `sptm_uat_unmap_begin` → `0xfffffff0270c95d4`
+- `sptm_uat_unmap_continue` → `0xfffffff0270c8620`
+- `sptm_uat_set_ctx_id` → `0xfffffff0270c82a4`
+- `sptm_uat_remove_ctx_id` → `0xfffffff0270c7acc`
+- `sptm_uat_revoke_sapt_multipage` → `0xfffffff0270c7360`
+- `sptm_uat_prepare_fw_unmap_begin` → `0xfffffff0270c9dec`
+- `sptm_uat_prepare_fw_unmap_continue` → `0xfffffff0270c98fc`
+- `sptm_uat_get_info` → `0xfffffff0270c7838`
+- `sptm_uat_map_table` → `0xfffffff0270cb228`
+
+Every single UAT (GPU shared page table) operation attempted has now been matched, same as the
+full DART cluster before it. Running total: roughly **49 of 158 (31%)** of SPTM's entire public
+operation table now has a confirmed real name attached. Remaining clusters: `sptm_cputrace_*`
+(~9 left), `sptm_io_filter_*`/`sptm_iofilter_*` (~4), `sptm_hib_*` (~6 left), plus a handful of
+individual names (`sptm_broadcast_tlbi`, `sptm_find_io_filter_entry`, `sptm_compute_io_ranges`,
+`sptm_pmap_io_ranges`, `sptm_batch_sign_user_pointer`, `sptm_allow_vm_isa_internal_guests`, and
+a few others) not yet tried. Continuing through these next.
