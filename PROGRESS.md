@@ -7081,3 +7081,26 @@ question with three independent, mutually-reinforcing pieces of hard evidence ra
 assumption: Image4 signing on the device tree, a hard-panic manifest/hardware cross-check in
 iBoot, and TXM's own downstream handling (already reviewed earlier) being consistent with both.
 No bypass found here; this looks like a carefully, deliberately hardened mechanism.
+
+---
+
+## 2026-12-30 (checked iBoot's lay_out_sptm_objects callers for the __bootcode lockdown question — inconclusive, logging honestly rather than parking vaguely)
+
+Followed up on the still-open "__bootcode/__TEXT_BOOT_EXEC lockdown" question using the newly-
+obtained iBoot binary. Found and decompiled all three callers of the `"lay_out_sptm_objects"`
+log string in iBoot: two are large, generic manifest/property-construction routines (tens of
+KB of decompiled code each, no segment-name or frame-type-specific logic found by keyword
+search — "segment", "frame_type", "LC_SEGMENT", "lockdown", "immutable" all came up empty in
+both), and the third is a trivial stub that just returns. None of the three directly show
+per-segment frame-type assignment for TXM's kernel-collection image.
+
+Also confirmed iBoot's strings contain no reference to `__bootcode` or `__TEXT_BOOT_EXEC` by
+name (consistent with SPTM's own absence of such references, found earlier today) — further
+negative evidence against a name-specific special case existing anywhere in this boot chain,
+which continues to support (without proving) the "generic, uniform frame-typing" hypothesis.
+
+Logging this as checked-and-inconclusive rather than silently dropping it: the two large
+`lay_out_sptm_objects` callers are themselves candidates worth a dedicated, focused read in a
+future session (they clearly build *something* related to SPTM's object layout, just not
+obviously the frame-type table itself from a keyword pass) if this specific question is picked
+up again.
