@@ -8031,3 +8031,19 @@ memory. This grounds the `client_mint_object` rights-table audit started earlier
 type names rather than raw numeric switch cases, without inventing anything the binary doesn't
 itself say. No anomaly found: every type that appears is one the frame/badge code already
 treats consistently.
+
+---
+
+## 2026-12-30 (Completed the real pmm_exclave type taxonomy: 7 types total, matching ARM64's 3-level page-table hierarchy exactly; every level/alignment boundary explicitly asserted)
+
+Found the remaining type names: `L4_Type_Arm64_PageTableLevel0/1/2` (page-table objects) exist
+alongside the `FrameLevel0/1/2` (leaf memory frame) types already found. **Full real taxonomy,
+all confirmed from the binary's own strings**: `L4_Type_Untyped` (raw unallocated memory) +
+3 page-table levels + 3 frame levels = 7 object types, which maps directly and exactly onto
+ARM64's standard 3-level page-table walk. Also found explicit level-bounds and alignment
+assertions throughout the VAS code (`"bad level %d"`, `"generated bad index"`,
+`"new_alignment >= alignment"`, `"!(new_alignment % alignment)"`) — the same fail-closed pattern
+as everything else in this component. **This completes today's `pmm_exclave` object-type model
+documentation with zero invented values** — every type name came directly from the binary.
+No flaw found in this component after a full day's worth of checks across its client/badge
+code, frame allocator, VAS layer, and now its complete type system.
