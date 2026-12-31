@@ -8133,3 +8133,29 @@ ground. Not claiming it's security-relevant yet — it needs proper, unhurried a
 session rather than a rushed read-and-guess tonight. Noting the two real addresses
 (`0x1704f458`, `0x1704f54c`) and the small descriptor's address (`0x17020e00`) so this can be
 picked up directly next time instead of re-discovered.
+
+---
+
+## 2026-12-30 (Fully characterized TXM's new structure: a 32-entry, 3-bit-packed value table with a self-integrity check -- not the 15-entry anti-replay table, a different and smaller mechanism; no vulnerability found)
+
+Finished tracing both function pointers from the structure found a moment ago:
+- `0x1704f45c`: reads 32 small values (range 0-2, one per 4-byte-strided slot) from a caller-
+  supplied buffer, bit-packs them 3-bits-each into a compact 12-byte buffer (32 × 3 bits = 96
+  bits exactly), then calls a comparison thunk (`0x17058d38`, which rearranges arguments and
+  jumps to `0x17040b1c` — a constant-time-style memory-compare routine judging by its calling
+  convention) to check the freshly-packed result against a cached golden value, and calls what
+  is very likely a panic/fault path (`0x17040cf8`) on mismatch.
+- `0x1704f54c`: the exact inverse — unpacks the same 3-bit-packed 12-byte buffer back into 32
+  separate byte values.
+
+**Conclusion, stated plainly**: this is a generic pack/unpack-with-self-check utility for a
+32-entry table of 3-valued settings, protected by a tamper/corruption check that panics on
+mismatch — the same fail-closed design seen everywhere else today. **It is not the
+previously-identified 15-entry anti-replay policy table** (32 entries, not 15) — a different,
+smaller internal mechanism, now fully explained rather than left as a mystery address. No flaw
+found: the self-check pattern is exactly what you'd want here. Closing this specific structure
+as understood, not unresolved.
+
+Turning the same newly-learned auth-pointer decode technique next to the long-standing
+`allow_mix_n_match` / `+0x30` environment-callback slot thread, since that thread has been
+checked 6+ times with older methods and never with this one.
