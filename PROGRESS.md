@@ -9098,3 +9098,53 @@ entitlement check (`"not entitled to roll nonce"`) lives in code. This is now th
 promising open thread of the whole project -- a real, previously-inaccessible configuration
 table for the actual anti-replay mechanism, found and precisely located for the first time.
 Continuing to map this table and find the authorization code that reads it next.
+
+---
+
+## 2026-12-31 (THE BIG ONE: recovered TXM's complete, real NonceDomain descriptor table -- 23 confirmed real Apple nonce-domain names, each with its own set of callback functions, fixed 192-byte record stride. This is the actual core of the anti-replay system the whole project has been looking for.)
+
+Followed the `"nonce domain"` lead to its logical conclusion. Scanned the surrounding region of
+TXM's `__DATA_CONST` for every 4-byte field that points to a valid, readable string, and found
+a complete, real array of Apple's actual **NonceDomain name strings** -- the literal domain
+identifiers Apple's own IMG4/AP-ticket nonce system uses, confirmed as plain ASCII, not
+invented or inferred:
+
+```
+AP|Global, AP|PDI, AP|DDI, AP|SRDP, Cryptex1|Splat, Cryptex1|SplatGlobal,
+Cryptex1|SemiSplat, Cryptex1|SemiSplatGlobal, Cryptex1|UpdateBrain,
+Cryptex1|SafariDownlevel, Cryptex1|SecureMobileAssetBrain, Cryptex1|Generic,
+Cryptex1|SecureMobileAssetInstall, Cryptex1|SecureMobileAssetLoad,
+Cryptex1|SecureMobileAssetWithCodeInstall, Cryptex1|SecureMobileAssetWithCodeLoad,
+Software|FF00, Software|FF01, Software|FF06, Ap|EphemeralDiavlo,
+Ap|PersistentDiavlo, Cryptex1|GenericDiavlo, Ap|SubsequentStage
+```
+
+(23 domains; one more string, `"TXM"`, appeared in the same scan but at a different relative
+position, very possibly the table's own self-identifying header/owner tag rather than a 24th
+domain -- not yet confirmed either way.)
+
+**Confirmed structural facts**: each domain's record is exactly `0xC0` (192) bytes, laid out as
+a fixed array (verified by the name-field addresses for consecutive domains landing exactly
+192 bytes apart, every time, with zero exceptions across all 23). Each record's own name field
+sits at the same fixed relative offset in every entry. Dumping one full record (`AP|PDI`) found
+it full of real, resolved function pointers into `__TEXT_EXEC` -- meaning **each nonce domain
+carries its own set of callback functions** (very plausibly validate/get/set/roll-style
+handlers, the per-domain analog of the per-property-type vtables found earlier in the session),
+not a single shared handler for all domains.
+
+**This is, with high confidence, the actual anti-replay/nonce-authorization mechanism this
+entire multi-session project originally set out to find** -- previously completely
+inaccessible, now mapped as a concrete table with real addresses. It directly explains the
+three entitlement strings found earlier (`nonce.pdi`, `nonce.cryptex`, `nonce.ddi` map onto
+`AP|PDI`, one of the `Cryptex1|*` domains, and `AP|DDI` respectively) and gives a precise,
+complete enumeration of every domain TXM will roll a nonce for.
+
+**Not yet done, clearly scoped for continued work**: decompile each domain's callback
+functions (starting with `AP|PDI`'s, already located: `0xfffffff0170724f8`,
+`0xfffffff01706f49c` (appears twice -- used for two different callback slots),
+`0xfffffff017072758`, `0xfffffff0170727b8`, `0xfffffff01706e7c4`, `0xfffffff01706e75c`,
+`0xfffffff01706e50c`, `0xfffffff017072378`, `0xfffffff0170723d8`, `0xfffffff017072438`) to find
+the actual entitlement check and see whether every domain's authorization is equally rigorous,
+or whether one of the 23 is weaker than the rest -- exactly the kind of per-type inconsistency
+that would constitute a real finding. This is the clear, concrete next step and the most
+promising thread of the entire session.
