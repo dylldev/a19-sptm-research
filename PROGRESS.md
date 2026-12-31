@@ -5648,3 +5648,24 @@ leaving it as an explicitly open, unresolved item for a future session (likely n
 that can force Ghidra to run auto-analysis over that specific region, which is not available
 through the current toolset) rather than continuing to spend more effort on manual tracing that
 has already proven unreliable once today.
+
+---
+
+## 2026-12-30 (useful connection: SPTM's own cross-domain dispatch engine, found earlier today, already demonstrates a null-handler-check convention — informative, though not conclusive, evidence for the six null-handler function IDs' question)
+
+Worth connecting back to something already confirmed earlier today, rather than treating the
+null-handler question as having zero available evidence. SPTM's generic cross-domain transition
+engine (`FUN_fffffff027103420`, found and partially mapped earlier in this session via its own
+panic strings) explicitly validates that a resolved transition's target handler pointer is
+non-null before jumping to it, panicking with `"Found illegal dispatch entry point..."` if it is
+zero. That is a different table (the domain/state cross-domain transition table, not the per-
+function-ID table the six null handlers belong to), so this does not prove the per-function-ID
+dispatcher does the same thing — but it does show the same codebase, almost certainly written to
+the same internal conventions, has a demonstrated habit of explicitly checking for a null handler
+before using one, rather than assuming every table slot is populated. This is offered as a
+reasonable, evidence-informed point in favor of "the real per-call dispatcher likely also checks,"
+without claiming it as settled. The honest, still-true bottom line: this is suggestive, not
+proof, and finding and reading the actual per-function-ID dispatcher is still the only way to
+settle it conclusively. That remains the clearest concrete lead for a future session to pick up,
+along with trying a tool capable of forcing Ghidra analysis over the as-yet-undisassembled
+exception-vector region.
