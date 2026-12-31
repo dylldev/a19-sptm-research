@@ -5257,3 +5257,16 @@ anything about the target binary or the `rea` tool itself. Abandoning that appro
 debugging shell-quoting issues further; the manual per-function method (search string → xref →
 read-bytes triple → decompile) used for every other function today is slower but has been
 completely reliable, so continuing the sweep that way.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNMAP_TABLE and its shared core helper: confirms the same null-callback, type-consistency, and overflow-safe count checks as the MAP/UPDATE operations; no bug)
+
+Confirmed `UNMAP_TABLE`'s real handler (`FUN_fffffff027110880`) via the dispatch-table-triple
+method. Like `UPDATE_REGION`, it is a thin validating wrapper (permission-flags non-zero check,
+physical-address range check) delegating to a shared core helper (`FUN_fffffff02710f34c`). That
+helper independently rejects null preflight/finalize callback pointers, validates FTE type-class
+consistency before reading type-specific data, and checks the requested entry count against the
+table's stride using an XOR-against-a-bitmask pattern that catches overflow past the table's
+bounds rather than a plain arithmetic bounds check — consistent with the careful validation style
+seen throughout today's review. No bug found. Continuing the sweep.
