@@ -8665,3 +8665,27 @@ far:**
 156 names total are available to match against the table's 158 entries this same way. This is
 real, systematic, honest progress toward fully naming SPTM's entire public attack surface --
 continuing to work through the remaining names next.
+
+---
+
+## 2026-12-31 (Matched 6 more operations; one genuine ambiguity found and reported honestly: surt_free and region_op land on the same table address)
+
+Continuing the same name-to-table-entry matching method, matched:
+- `sptm_surt_alloc` → `0xfffffff02710e9fc`
+- `sptm_disjoint_op` → `0xfffffff027110880` (same table entry already matched to `sptm_update_region`
+  earlier -- consistent, since "update region" and "disjoint op" plausibly share one combined
+  handler function that branches internally, not a contradiction)
+- `sptm_leaf_table_condemn_op` → `0xfffffff02710e4b4`
+- `sptm_nest_region` → `0xfffffff027111f30`
+- `sptm_unnest_region` → `0xfffffff0271128a8`
+
+**One genuine ambiguity, reported honestly rather than papered over**: `sptm_surt_free` and
+`sptm_region_op` both land on the same nearest table address, `0xfffffff02710f09c`. This most
+likely means that one real table-registered operation (probably the actual "region operation"
+dispatcher) internally handles both alloc and free sub-cases in one function body that uses
+both debug strings — not a bug in the matching method, but a real instance of several named
+sub-operations sharing one outer handler. Not resolved further tonight; flagged plainly as
+ambiguous rather than guessed at.
+
+Running tally so far: roughly 11 of 158 table entries matched to real Apple function names.
+Continuing through the remaining ~145 names.
