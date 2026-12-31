@@ -9717,3 +9717,38 @@ string-pool/size-class bookkeeping. Combined with the earlier finding that diffe
 types are legitimately allowed different nonce requirements by Apple's own public Image4 design,
 this fully and concretely retires the "bit 0" lead from several entries back: it was ordinary
 per-type configuration, fully mapped out now, not a special case or a flaw.
+
+---
+
+## 2026-12-31 (Traced the hibernate HMAC's real setup in sptm_hib_begin: it's a plain SHA hash context, not a secret-keyed MAC -- and the real cross-boot freshness check very likely lives in the Secure Enclave, not in SPTM, via a newly-found "SK_HIB_start" handoff)
+
+Found `sptm_hib_begin`'s real implementation (`FUN_fffffff0270d655c`) and read through to its
+crypto setup at the end. Two concrete findings:
+
+1. **The "HMAC" fields are computed through a SHA hash context, not a secret-keyed MAC.** The
+   panic string right before the setup (`"Unexpected current SHA context type %d %d"`) confirms
+   the context object is explicitly a SHA context. This means, despite the struct field names
+   (`imageHeaderHMAC`, `handoffHMAC`, etc.), what's actually being verified on resume is very
+   likely a plain cryptographic hash/checksum of the saved state -- not a value that depends on
+   a secret key. If that's the whole picture, there would be nothing here that inherently
+   prevents replaying an old-but-internally-consistent hibernate image purely through this
+   mechanism; freshness would have to come from somewhere else entirely. (Stated carefully: this
+   is what the SHA-context evidence directly shows, not a claim that no freshness protection
+   exists anywhere in the system.)
+
+2. **Found where that "somewhere else" most likely is**: right after the hash setup, `sptm_hib_begin`
+   conditionally calls `FUN_fffffff0270c7270()`, guarded by a real panic string naming it
+   explicitly: `"SK_HIB_start() returned error (%llu)"`. "SK" strongly suggests a handoff to the
+   Secure Enclave (sepOS) -- a separate, tamper-resistant secure processor with its own persistent
+   state, which is exactly the kind of place Apple would put a real monotonic/anti-replay check
+   for hibernate resume (SPTM and TXM both run on the application processor; the Secure Enclave
+   is a genuinely separate security boundary, not merely a different function in the same binary).
+
+**Honest limitation, stated plainly rather than glossed over**: pursuing this further means
+analyzing the Secure Enclave's own firmware (sepOS), which has not been extracted or analyzed
+anywhere in this project so far -- SPTM and TXM are both application-processor binaries, and
+sepOS is a structurally different, separately-signed firmware image. This is a real, specific
+next-session target (extract and open sepOS, then look for the real `SK_HIB_start` handler and
+whether it enforces any kind of monotonic counter across hibernate cycles), not a vague "look
+deeper" -- but it is not something to start without deliberately choosing to extract that new
+firmware image first.
