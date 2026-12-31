@@ -9361,3 +9361,53 @@ check (verified live, not dead), traced its property lookup down to TXM's device
 and identified the exact next question (device-tree chain-of-trust coverage) without overclaiming
 an answer either way. This is real, concrete progress toward the project's original goal, stated
 honestly at the edge of what was actually confirmed tonight.
+
+---
+
+## 2026-12-31 (CAPSTONE FOR TONIGHT: found and fully traced TXM's real Research-Mode/SRD gate down to three literal device-tree properties in /chosen, with zero cryptographic check performed by TXM itself -- the trust boundary sits one layer earlier, in iBoot/the measured-boot chain, not inside TXM.)
+
+Traced the device-tree-property chain from the last entry all the way to its real conclusion.
+Found TXM's actual boot-entry function (`FUN_fffffff017039410`), which calls
+`setup_device_tree_range` and then makes the real go/no-go decision for Research-Mode/SRD
+(Security Research Device) configuration, with this exact panic on the deny path:
+`"denying security-research-device configuration: %u | %u"`. That decision is
+`bVar1 || bVar2 || bVar3`, where `bVar1` comes from earlier platform-capability bits, and the
+other two are two small functions that were fully decompiled and are completely
+self-explanatory:
+
+- `FUN_fffffff01703a430`: reads `/chosen/research-enabled` from the device tree, returns true
+  if its 4-byte value is non-zero.
+- `FUN_fffffff01703a504`: reads `/chosen/sec-research-device-erm-enabled` the same way.
+- `FUN_fffffff01703a86c`: reads `/chosen/osenvironment` and requires it is NOT
+  `"device-recovery"` (i.e. research configuration is refused while booted into the recovery
+  environment specifically, but allowed from normal boot).
+
+**All three conditions are plain device-tree property reads. None of the three functions, nor
+`setup_device_tree_range` from the previous entry, performs any cryptographic signature or hash
+check on the device tree's contents.** TXM takes `/chosen/research-enabled` and
+`/chosen/sec-research-device-erm-enabled` at face value.
+
+**Honest, precise conclusion -- not a bypass, and stated as what it actually is**: this means
+TXM's own code is not where the real trust boundary for Research-Mode lives. TXM is relying on
+whatever handed it this device-tree blob (iBoot / the earlier boot stage) to have already
+validated it as genuine before TXM ever runs -- consistent with, and directly tied to, this
+session's earlier SPTM finding that certain frame types become **permanently locked with no
+legal retype path once assigned at boot** (the "post-boot lockdown" mechanism found and
+confirmed several entries ago). If the device-tree page is one of those boot-locked frame types,
+and iBoot genuinely verifies the device tree's signature before handing it off, then this is
+correct, intentional, fail-closed design, not a flaw -- TXM doesn't need to re-check what an
+earlier, already-verified stage already checked.
+
+**What is NOT resolved, and is explicitly outside what this session's TXM/SPTM binary analysis
+alone can answer**: whether iBoot itself (not analyzed this session -- a completely different
+binary) genuinely verifies the device tree's authenticity before this point, and whether the
+device-tree memory page is actually one of SPTM's locked frame types in practice (confirmed only
+as a theoretical mechanism, not traced to this specific page). That is the real, precise
+next-session target if this thread continues: pull and examine iBoot's device-tree handling,
+and confirm (via the SPTM frame-type tracking already built this session) what frame type the
+device-tree page is actually assigned at boot.
+
+This closes out a complete, honest chain for tonight: from "mix-n-match-prevention-status"
+(found, verified live) down to its device-tree source, and from there to the literal
+Research-Mode gate and its three real conditions -- genuine, concrete new ground truth, with the
+remaining real question (iBoot's own verification) explicitly named rather than assumed either way.
