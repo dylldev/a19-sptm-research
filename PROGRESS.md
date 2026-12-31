@@ -8105,3 +8105,31 @@ kernel-R/W exploit) — Exclaves is a separate, adjacent secure-execution enviro
 TXM themselves. Returning focus now to the core SPTM/TXM threads that are still open from
 earlier in this project, since today's Exclaves work, while a genuine new capability, was a
 tangent relative to the project's actual goal.
+
+---
+
+## 2026-12-30 (Applied today's new decode technique to SPTM and TXM themselves: found a small, previously-inaccessible TXM data structure with two real function pointers, not yet characterized; SPTM's own auth_ptr table was just the generic stack-probe helper, a dead end)
+
+Checked whether today's breakthrough (`ipsw macho dump --addr` resolving authenticated/chained
+pointers) opens up anything new in SPTM or TXM themselves, since both are arm64e binaries with
+their own small `__auth_ptr` tables that plain Ghidra analysis couldn't fully decode before.
+
+**SPTM**: 3-entry auth_ptr table, all three resolve to the same address — Darwin's generic
+stack-overflow-guard helper (`___chkstk`-style probe loop), standard compiler runtime support,
+not security-relevant. Dead end, as expected given how thoroughly SPTM has already been
+checked.
+
+**TXM**: 14-entry auth_ptr table. 10 of 14 resolve to the *same* stack-probe helper (coincidental
+reuse, not a real "default" policy value — correcting my own hope that this might be the
+long-sought anti-replay policy table; it isn't that table). The other 4 are real, distinct
+functions. Followed one (`0x1704971c`): it's a small getter that computes and returns the
+address of a compact data structure (`0x17020e00`) holding several small packed fields
+(values like `0x7`, `0x3c`, `0x4b`, `0x78` — meaning genuinely unknown, not guessed) followed by
+two real function pointers (`0x1704f458`, `0x1704f54c`). Started reading the first of those two
+functions: it's real, non-trivial code (not a stub), not yet characterized.
+
+**Honest status**: this is a new, previously-unexamined structure, not a repeat of known
+ground. Not claiming it's security-relevant yet — it needs proper, unhurried analysis next
+session rather than a rushed read-and-guess tonight. Noting the two real addresses
+(`0x1704f458`, `0x1704f54c`) and the small descriptor's address (`0x17020e00`) so this can be
+picked up directly next time instead of re-discovered.
