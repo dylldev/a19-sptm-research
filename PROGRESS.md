@@ -6124,3 +6124,40 @@ runtime-attacker-controllable. Logging this mapped-but-not-fully-verified state 
 than either over-claiming a bug or declaring it clean, and moving on to other work; this is the
 best candidate today for "a real, proven bypass exists somewhere in here" if someone later gets
 access to Apple's actual policy-type reference to check the table's values against.
+
+---
+
+## 2026-12-30 (TXM: found today's most promising lead — the "mix-and-match" exemption that skips chain-integrity enforcement, and a hardware-fuse-gated research-mode check elsewhere in TXM — but the link between them is NOT yet confirmed)
+
+Found what looks like the most security-significant single thing today. The "subsequent stage
+anti-replay" check (`FUN_fffffff01707178c`) — which verifies that a manifest's claimed
+"previous stage digest" actually matches what was really verified in the prior stage of a
+multi-stage trust chain — has an exemption: if either the manifest itself, or "the environment,"
+"enables mix-and-match," this chain-integrity check is skipped entirely and the function returns
+success without ever comparing the digests. "Mix-and-match" is Apple's own documented concept
+(part of the Security Research Device program) for relaxing manifest-chain enforcement, but it
+is only supposed to be available on devices with a genuine, physically-blown research fuse — if
+this exemption could be triggered on an ordinary production device, that would be exactly the
+kind of "proven bypass" the user mentioned exists somewhere in this area.
+
+Traced the "environment enables mix-and-match" check (`FUN_fffffff0170720cc`) one level down:
+it dispatches through a function pointer stored in an "environment" object (safe default — no
+callback registered means "not allowed" — if the pointer is null). Went looking for what that
+callback actually is, and found a promising candidate elsewhere in TXM entirely:
+`FUN_fffffff017068a6c`, which genuinely queries two real hardware-backed values by name
+("certificate production status" and "research mode") through what looks like a secure
+attestation/certificate lookup, exactly matching the "production fuse"/"research fuse" strings
+seen nearby, and computes its result from them with a small bitwise expression I did not trust
+myself to hand-decode correctly without risking exactly the kind of manual-arithmetic mistake
+flagged and corrected earlier today.
+
+**This is not yet confirmed to be the same callback** — `FUN_fffffff017068a6c` has only one
+known caller, in a completely different part of the binary (`0x1702a598`), not obviously
+connected to Image4's environment-object setup. So two things are still open, and this is
+explicitly logged as unresolved rather than claimed either way: (1) whether this fuse-check
+function is actually the one wired into Image4's mix-and-match environment callback, and (2) if
+it is, whether its bit logic genuinely enforces "only allowed when research fuse is blown and
+production fuse is not" or has the comparison backwards. Given how much weight a mistake here
+would carry, this deserves a dedicated, careful pass with raw-instruction verification (not
+decompile alone) before drawing any conclusion — it is the single most promising unresolved
+thread from today's work, worth picking up first in a future session.
