@@ -7828,3 +7828,26 @@ bytes at the computed candidate address `0x8661c9c` in `sharedcache`, with the l
 settings this file needs) is still in progress as of this entry — Ghidra's own analysis of a
 21.9MB file takes several minutes even before answering one byte-read. Will report the real
 result, not a guess, once it returns.
+
+---
+
+## 2026-12-30 (chained-fixup verification result, now real and definitive: my naive decode attempt was WRONG -- the candidate address lands in executable code, not a protocol descriptor)
+
+The background read finally completed (not a timeout this time — got 48 real bytes back).
+The bytes at my computed candidate address (`0x8661c9c`) decode as plausible ARM64
+*instructions* (e.g. `f80240f9`, `e00318aa` — real-looking opcodes), not a Swift protocol
+descriptor's data layout. **This confirms my naive chained-fixup math from two entries ago was
+incorrect** — either the bit-field boundaries I assumed for the arm64e "auth rebase" pointer
+format are wrong, or `__TEXT`'s vmaddr isn't the right base to add the extracted offset to, or
+both. Stating this plainly rather than leaving it ambiguous: **the attempt to hand-decode this
+pointer format did not work**, and I now have a clean, falsifiable reason to say so (landed in
+code, not metadata) instead of an inconclusive timeout.
+
+**Honest status for this specific micro-thread**: resolving arm64e chained-fixup pointers by
+hand, without a dedicated library that implements Apple's documented bit layout exactly, is not
+something to keep attempting ad hoc — getting it wrong silently (an address that happens to
+look plausible but isn't) is a real risk this entry's result demonstrates. The right fix for
+next session is using a proper chained-fixups parser (many open-source ones exist, e.g. as part
+of `ipsw`'s own dyld/macho tooling, already installed this session — worth checking whether
+`ipsw macho` has a dedicated fixups-dump command) rather than re-deriving the bit layout from
+memory again.
