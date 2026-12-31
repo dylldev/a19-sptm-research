@@ -6499,3 +6499,33 @@ This is the strongest result of the whole session: SPTM's actual top-level dispa
 read, every check accounted for, concrete data backing the null-handler-safety conclusion instead
 of just analogy. Logging this and the full day's work as a solid stopping point for a dedicated
 review before continuing further.
+
+---
+
+## 2026-12-30 (decompiled the cross-domain engine itself, FUN_fffffff027103420 — it's a full state machine, with a THIRD independent null-check confirmed, directly connects to the XNU<->TXM boundary)
+
+Finally decompiled `FUN_fffffff027103420` itself (referenced constantly all day as "the cross-
+domain dispatch engine" but never directly opened until now). It's a proper state machine: each
+CPU/thread context has a "current state" (0-22) and this function takes an "event type" (0-14 —
+matching the various small integer "table id" values seen being passed into it all day: 2, 3, 4,
+5, 7, 8, 9, 10, 0xb-0xe). It looks up `(current_state, event_type)` in a 23x15 transition table,
+gets back a next-state value, an action function pointer, and some permission bits, then:
+
+- Explicitly null-checks the action pointer before calling it — panics "no action set for the
+  transition" if it's null. This is a **third independent confirmation**, at yet another
+  dispatch layer, of the same null-check-before-call convention found earlier today in
+  `dispatch_cmd_handler`'s domain/command table and TXM's identity-type dispatcher.
+- For certain transitions, checks a permission bitmap bit (per calling-domain) before allowing
+  the transition at all, and separately confirms the resolved entry point isn't zero ("Found
+  illegal dispatch entry point") — two more explicit fail-closed checks.
+- For transitions crossing the actual XNU<->TXM privilege boundary specifically, validates a
+  "hop count" exactly equals 1 and resolves/validates the destination stack region before
+  switching — this confirms this single state machine IS the shared mechanism for cross-privilege
+  calls between the kernel and TXM, not just an SPTM-internal detail.
+
+This is a strong, structurally sound piece of code — no path from a failed check to an unchecked
+call or jump was found anywhere in it. The specific next step to actually reach the 38-entry SPTM
+function-ID table reviewed in this morning's breadth sweep is now precise: dump the 23x15
+transition table at `UNK_fffffff02701f818` and find which (state, event) action function is the
+one that performs that specific dispatch — a well-defined, bounded task for continuing this
+exact thread.
