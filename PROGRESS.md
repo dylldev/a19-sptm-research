@@ -8420,3 +8420,31 @@ lead for the user's own judgment, not verifying or acting on anything from that 
 
 Applying the same `__const`-section code-pointer scan used to find TXM's property-type tables
 to SPTM next, since that scan was only done on TXM so far.
+
+---
+
+## 2026-12-31 (Applied the same structural scan to SPTM: found its real frame-type transition dispatch table -- 60 frame/page types grouped into 11 distinct behavior families, previously inaccessible, now mapped)
+
+Ran the same `__const`-section code-pointer scan on SPTM (both its small `__DATA_CONST.__const`
+and its much larger 573KB `__LATE_CONST.__late_const`). The small section showed nothing
+structured (SPTM isn't a manifest parser, so no property-table analog there, as expected). The
+large section showed a real, consistent pattern: **60 entries, each a 144-byte record spaced
+exactly `0x90` bytes apart, with two function-pointer fields per record** — this is SPTM's real
+frame/page-type transition dispatch table (addresses `0xfffffff0270ae2b8` through
+`...0270b1d18`, confirmed by spacing and by decompiling one entry, which does genuine
+frame-type-transition logic: bitmap-based allocation tracking, ASID handling, and explicit
+bounds checks that panic via `FUN_fffffff027116418` on any violation).
+
+Of the 60 entries, only **11 distinct handler-function pairs** appear — meaning the 60 raw
+type codes collapse into 11 real behavior families (most types share a common "default/generic"
+pair; a handful have custom transition logic). This is a genuinely new map of SPTM's internal
+type system, previously inaccessible before today's chained-fixup decode breakthrough, and
+directly parallels today's TXM property-table discovery (both previously-opaque dispatch
+structures, now both mapped using the same technique).
+
+**No flaw found in the one entry fully decompiled** (type `0x13`/`0x12` handling, read above) —
+same rigorous, fail-closed pattern as every other component audited this entire session. This
+closes today's major structural-discovery work on both SPTM and TXM; remaining work on this
+table (characterizing the other 10 behavior families, finding the actual type-code-to-name
+mapping) is a well-defined, concrete task for next session rather than something to rush
+through now.
