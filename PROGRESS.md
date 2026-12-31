@@ -6952,3 +6952,32 @@ after 5 attempts across today and earlier), (2) whether `__bootcode`'s pages are
 unmapped/retyped after boot (reasoned likely yes, not proven), and (3) the individual nonce-
 exemption assignments in TXM's 15-entry anti-replay table (blocked on missing Apple reference
 data).
+
+---
+
+## 2026-12-30 (CORRECTION, and the actual best-effort answer: exhaustively searched both binaries for a device-tree integrity check and found none — retracting the unverified "Apple's standard boot chain already checks this" claim as stated too confidently)
+
+Went back to directly check the claim made earlier today, rather than letting it stand as an
+assumption. Searched both SPTM and TXM's full string tables for anything resembling a device-
+tree hash, digest, or measurement check (`dtre`, "devicetree hash/digest", "measure device",
+etc.) — **zero matches in either binary.** Then traced where TXM's device-tree pointer actually
+comes from: it arrives as a field in a large boot-parameter block (`param_1`) handed to TXM's
+top-level init function (`FUN_fffffff017039410`), which is the very start of TXM's own boot
+sequence — this function doesn't validate the block's provenance either, and by this point in
+tracing, that parameter block must come from whatever hands control to TXM in the first place
+(almost certainly SPTM, through the same domain-switch machinery mapped earlier today). That
+machinery, as already found, validates calling domain, hop count, and memory ownership/type —
+never the *contents* of data being handed across.
+
+**Retracting the specific claim** that Apple's secure boot chain "already measures and verifies
+the device tree... before iBoot hands off" as something this project has established — it
+hasn't. That is still the most plausible explanation in the abstract (it's genuinely how Apple's
+secure boot is designed, and asserting TXM/SPTM re-verify absolutely everything from scratch at
+every step would be an unusual design), but neither SPTM nor TXM's binaries contain any visible
+mechanism confirming it, and this project doesn't have iBoot's binary to check directly. **Stated
+precisely, without overclaiming either direction**: from what's actually inspectable here,
+`mix-n-match-prevention-status` is read from device-tree data whose contents are not
+cryptographically checked by SPTM or TXM at the point of use, and whether something upstream
+(iBoot, outside this project's reach) verifies that data before TXM ever sees it is unconfirmed,
+not confirmed. This is the honest state of the lead, and it stays an open question rather than
+a settled one.
