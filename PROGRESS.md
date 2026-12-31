@@ -8465,3 +8465,14 @@ call site, a task for next session.
 Moving to check SPTM's own `__BOOTDATA` segment (0x18000 bytes, never examined this session —
 this is the SPTM analog of TXM's `__bootcode`/`__TEXT_BOOT_EXEC`, both areas flagged in earlier
 sessions as an open "post-boot lockdown" question) with today's decode technique next.
+
+---
+
+## 2026-12-31 (SPTM's BOOTDATA segment is entirely zero in the static image -- a clean negative result, not a tooling gap)
+
+Checked SPTM's `__BOOTDATA` segment (0x18000 bytes) for any structure: it is **completely
+zero-filled** in the static binary image (12288 of 12288 words checked are zero). This is a
+runtime-populated scratch region (boot-time working memory, zeroed at rest), not something
+static analysis of the file can reveal further — a definitive negative result, not a missed
+opportunity. No further action possible here without a live memory dump from a running device,
+which is out of scope for this kind of analysis.
