@@ -7676,3 +7676,34 @@ this project has found, that a reliable kernel read/write primitive exists on th
 Still a question only the user's own hardware/testing can answer, not something static research
 settles — but now backed by a specific, named, directly-relevant source rather than a general
 chip-generation claim.
+
+---
+
+## 2026-12-30 (BREAKTHROUGH, corrects earlier claim: Swift relative-pointer metadata in roottask DOES decode cleanly by hand -- the earlier "xref analysis doesn't work" finding stands, but manual decoding is a real, now-proven workaround)
+
+Picked the Swift-metadata blocker back up and manually decoded one protocol conformance
+record's raw bytes at `0xc04ef42c` byte by byte (standard Swift ABI layout: four consecutive
+32-bit relative pointers — protocol descriptor, type reference, witness table, flags). Every
+field resolved to a real, sensible address:
+- Type reference → `0xc0651aec` (exactly matches what the earlier tool's `type_reference_target`
+  reported — confirms the decoding is correct)
+- Witness table → `0xc06a26e0` (also matches the tool's own `witness_table.address`)
+- The one field that doesn't resolve as a plain relative pointer is the **protocol descriptor**
+  reference, which turned out to be a low-bit-flagged *indirect* reference into a GOT-style
+  slot — and that slot holds a **dyld chained-fixup-encoded pointer** (`0x800dae8600661c9c`),
+  a different, specific binary format (arm64e authenticated pointers with packed diversity/key
+  bits), not an unresolvable Swift relative pointer as earlier logged. This is a real
+  correction: the actual blocker is one specific pointer kind in one specific field, not a
+  blanket Swift-metadata problem.
+- **The witness table itself decoded perfectly** as a run of 32-bit relative pointers, and its
+  real method-pointer section (after a small header) gave eight consecutive, tightly-clustered
+  real code addresses (`0xc001dae4`–`0xc001db88`) — genuine function implementations for this
+  conformance's protocol requirements.
+
+This specific conformance (`ComponentGraph.Edge.UntypedMemoryTypes`) is a generic utility type,
+not the security-relevant `MemoryUpcallsPrivateHandler` — but the method proves out completely.
+**Next step, now concrete and tractable**: find which of the 861 conformances corresponds to
+the actual upcall-handler protocols (search `type_name` for anything in the `XnuProxyComponents`
+module, or anything with "Upcalls" in its name) and apply this exact same manual decode to its
+witness table to get the real handler function addresses — then decompile those functions
+directly. This reopens the whole Exclaves-upcall thread that was logged as blocked an entry ago.
