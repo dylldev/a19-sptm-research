@@ -7451,3 +7451,39 @@ entries today was imprecise, and today's device-tree discovery is what caught it
 change the overall conclusion (mix-n-match is enforced soundly, confirmed independently via
 iBoot's own hard-panic TBM check) but it does correct exactly which property does what, which
 matters for anyone picking this thread up later.
+
+---
+
+## 2026-12-30 (END-OF-DAY: Exclaves ecosystem binaries acquired and opened for the first time in this project -- a big new target, properly scoped rather than rushed)
+
+Using the new `ipsw` tool, pulled and opened five previously-unavailable binaries from this
+exact device/build's Exclaves bundle:
+- `SYSTEM/kernel` (245KB, Mach-O MH_PRELOAD arm64e) — Ghidra's auto-analysis found almost no
+  code in it (1 function). This is likely mostly a manifest/config blob (it contains the
+  "Conclave" component registry described below) rather than the actual secure-kernel
+  dispatcher — that code is probably elsewhere, not yet identified.
+- `APP/roottask` (7.2MB, Mach-O MH_EXECUTE arm64e, 28 real exports) — a genuine, large
+  executable; Ghidra found **29,631 functions** in it. This is almost certainly the real
+  Exclaves root task. A first targeted search for the syscall-dispatch and
+  `exclaves_service_fallback` strings the academic paper discussed found no matches in this
+  binary specifically — meaning that logic, if present on this build, is likely in a different
+  component (possibly the real SK kernel itself, still not definitively located) or named
+  differently than the paper's own (older, iOS 18.4) build used.
+- `APP/pmm_exclave` (589KB) and `APP/sharedcache` (21.9MB, likely a dyld shared cache of
+  Exclaves-side Swift component libraries — matches the many Swift-mangled
+  "AudioDSPControllerComponent"-style names seen in the kernel blob's strings) — not yet
+  opened.
+- Also decoded the `SYSTEM/kernel` blob's embedded data directly as plain strings and found
+  it's a full manifest of every "Conclave" (Exclaves app/component) on this device: named
+  components, their shared-memory segment wiring, coprocessor endpoint assignments, and ASID/
+  segment-ID bindings. Genuinely useful new ground truth about this device's whole Exclaves
+  ecosystem, though it's configuration data, not code logic.
+
+**Honest status**: this is a big, previously-untouched area for this project, now opened up
+with real binaries rather than secondhand description. It has NOT been meaningfully audited
+yet — today's work was acquisition and initial scoping, not analysis. The two concrete,
+already-named open questions from the academic paper (SK syscall-table bounds, and the
+`exclaves_service_fallback` domain-check-skip path) remain unanswered; the next session's first
+job on this thread should be identifying which of these five binaries (or a still-missing one)
+actually contains the SK kernel's own syscall/GENTER dispatch logic, then searching it
+specifically.
