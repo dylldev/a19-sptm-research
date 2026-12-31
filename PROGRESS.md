@@ -9555,3 +9555,27 @@ replay/manifest-evaluation stack examined tonight: real new structural ground tr
 (the 158-entry SPTM operation table, the frame-type lockdown bitmaps, TXM's manifest-scope
 registry, the Research-Mode gate's exact three conditions, and now this manifest-type/tag
 table), but no exploitable flaw found in any of it.
+
+---
+
+## 2026-12-31 (Re-derived the real sptm_tag_op, correcting the earlier retraction: found via direct assertion-string xref this time, confirmed clean, audited with no flaw)
+
+Went back to the `sptm_tag_op`/`sptm_tag_papt_multipage` thread retracted earlier this session
+(the nearest-table-entry heuristic had wrongly matched both names to a trivial 3-line function).
+Found the assertion string `"sptm_tag_op"` itself has real, direct xrefs this time (unlike most
+of TXM's panic strings tonight) -- SPTM's strings resolve cleanly where TXM's often don't,
+confirmed again here. Its xrefs land inside one real function, `FUN_fffffff027114cc8`, which
+does the actual tag/untag work: per-page type and refcount validation (`"Type %s is not
+xnu-taggable"`, `"refcnt overflow"`/`"underflow"` with explicit panics), correct barrier
+sequencing around TLB invalidation batching, and a guarded release path consistent with the
+frame-locking model already confirmed earlier tonight. No flaw found -- same consistently
+rigorous engineering as every other SPTM function audited this session.
+
+**Confirmed the real public table entries this time**, properly cross-checked against the
+158-entry operation table rather than guessed: `0xfffffff0271154d4` (selector `0x128b2`) is the
+clean, thin tag wrapper (`sptm_tag_op` -> `FUN_fffffff027114cc8(...,0,0)`), and
+`0xfffffff027115518` (selector `0x127c1`) is a separate, larger function likely
+`sptm_tag_papt_multipage` or `sptm_untag_op` -- not yet decompiled in full, left as the next
+small step if this specific pair is revisited. This closes the "re-derive the retracted
+sptm_tag_op" item from earlier tonight's pending list with a clean, verified result instead of
+leaving it open.
