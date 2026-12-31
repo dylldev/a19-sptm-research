@@ -8613,3 +8613,29 @@ actual hashing code or a second known pair to narrow the search, guessing furthe
 noise — closing this specific selector-identification sub-thread as a documented dead end,
 same as the earlier Tightbeam selector attempt. Not retrying this without a genuinely new lead
 (e.g., finding the hash function's own code via its use on another known string elsewhere).
+
+---
+
+## 2026-12-31 (MAJOR STRUCTURAL FINDING: recovered SPTM's complete public operation table -- 158 distinct operations, previously completely unknown. Also correcting the earlier "hash" guess: the selector values look like generated source line numbers, not a hash)
+
+Scanned the entirety of `__DATA_CONST.__const` for the exact 24-byte entry pattern confirmed
+on `sptm_retype` (8 bytes zero, 8-byte selector, 8-byte real function pointer into
+`__TEXT_EXEC`). Found **158 matching entries**, spanning nearly the whole section
+(`0xfffffff02701c0d8` through `0xfffffff0270235c8`) — this is almost certainly **SPTM's
+complete public operation table**: the full list of privileged calls TXM and/or XNU can make
+into SPTM, something this project has never had visibility into before.
+
+**Correction to the earlier "hashed selector" guess**: looking at the actual selector values in
+sequence (`0xd28, 0xd45, 0xd65, 0xd81, 0xd9f, ...` up to `0x12b5c, 0x12b81, 0x12b9f, 0x12bc1,
+0x12be1`), they increase in small, fairly regular steps (roughly 20-35 apart) rather than
+looking randomly distributed like a hash would. This strongly suggests these are **not** name
+hashes at all, but something like line numbers or sequential IDs from Apple's build-time
+operation-definition file (e.g., a generated `.defs`-style table), which would also explain why
+no standard hash algorithm matched `sptm_retype`'s selector earlier — it was never a hash to
+begin with.
+
+This is a genuinely significant, previously-unrecoverable piece of ground truth: the real
+*size* of SPTM's public attack surface (158 operations, not an unknown number), and a concrete,
+complete address list of every one of their handler functions, ready for systematic review.
+Logging this as tonight's capstone structural finding; auditing all 158 handlers individually is
+a substantial task properly left for upcoming sessions, not rushed through now.
