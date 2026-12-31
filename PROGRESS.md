@@ -6775,3 +6775,50 @@ constant behind in read-only data.
 
 Correcting this and closing the thread with that honest, ordinary explanation rather than the
 wrong "indexed panic ID" theory from earlier today.
+
+---
+
+## 2026-12-30 (MAJOR: found the real "mix-n-match-prevention-status" check — it's a device-tree property lookup, not a hardware fuse register read, unlike the project's other confirmed fuse checks — this is now the sharpest, most concrete lead in the whole investigation)
+
+Searching TXM's strings for "mix" directly (rather than continuing to guess at the environment-
+callback registration site) finally surfaced the real mechanism: `"panic: failed to query
+mix-n-match policy: %d"`, `"allow mix-n-match"`, and critically, `"mix-n-match-prevention-
+status"`. Traced the full chain:
+
+1. **The real decision point** (`FUN_fffffff0170676cc`): when a newly-presented manifest hash
+   doesn't match the one already trusted (the exact scenario "mix-and-match" is supposed to
+   gate), this function checks a single stored byte (`allow_mix_n_match`, queried earlier by
+   name) — if clear, it keeps the old, already-trusted hash and reports a mismatch error; if set,
+   it **overwrites the trusted hash with the new, non-matching one and continues**, which is
+   precisely the chain-integrity-skipping behavior the whole investigation has been trying to
+   pin down.
+2. **Where `allow_mix_n_match` comes from**: queried via TXM's generic named-property accessor
+   (the same one used for `"certificate-production-status"`, `"research-enabled"`, and about 20
+   other named environment properties handled by one big switch statement in
+   `FUN_fffffff01706980c`), under the property name `"mix-n-match-prevention-status"`.
+3. **Followed that generic accessor all the way down** (`FUN_fffffff01706704c` →
+   `FUN_fffffff017065c1c` → `FUN_fffffff017065c3c`) to its real implementation, and it is
+   unambiguous from the panic strings alone: `"Device tree property overflow"` and `"Device tree
+   pointer outside of device tree region"`. **`mix-n-match-prevention-status` is read as an
+   ordinary named property directly out of the boot device tree** — a linear name-matching scan
+   through device-tree node properties — not a direct hardware fuse-register read like the
+   `certificate-production-status`/`research-mode` fuse check found and verified correct earlier
+   today (that one used `UnkSytemRegRead` directly against real silicon state; this one does not).
+
+**Why this specifically matters, stated carefully and without overclaiming**: this is a
+genuinely different, weaker-looking trust mechanism than the other fuse-backed checks this
+project has verified. Whether it is actually a problem depends entirely on one question not yet
+answered: **is the device tree TXM reads itself cryptographically bound to the secure boot
+chain's root of trust before TXM consults it, or does TXM trust its contents without an
+independent integrity check of its own?** Apple's standard architecture normally has iBoot read
+the real fuses and write faithful values into the device tree earlier in a measured boot chain,
+which would make this safe in the ordinary case — but this project has not yet found or checked
+whatever (if anything) binds *this* device tree, as TXM receives it, to that chain. This is now
+the single most concrete, well-evidenced, and specific lead in the entire investigation — a
+real, traced mechanism with a clearly-stated remaining question, not a guess.
+
+**Precise next step for continuing this**: find how/where TXM obtains its device-tree pointer
+(the `param_1`/`param_6` region validated against in `FUN_fffffff017065c3c`) and whether SPTM or
+TXM's own boot sequence verifies that region's authenticity (a signature, a measurement against
+a manifest, or an SPTM-enforced immutable mapping) before trusting any property read from it —
+especially this one.
