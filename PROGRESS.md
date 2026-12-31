@@ -7391,3 +7391,38 @@ one specific coprocessor (SmartIO), ended up producing what is likely the most c
 of this chip's entire physical-DMA attack surface this project has done. No weak link was
 found anywhere in it. This is a genuine, substantive negative result across a wide surface, not
 a shallow pass — worth recording as such rather than undersold.
+
+---
+
+## 2026-12-30 (NEW TOOL + NEW DATA: installed blacktop/ipsw, pulled the real device tree AND the actual Exclaves secure-kernel binary for this exact phone/build — first-ever direct access to both in this project)
+
+Installed `ipsw` (the well-known, free, open-source Apple-firmware tool referenced by the
+academic paper read earlier today) via Homebrew, specifically for its `--exclave` and `--dtree`
+extraction support with `--remote` range-request downloading (no full IPSW download needed,
+staying inside the $0 budget). In one command, pulled two things this project has never had
+direct access to before:
+
+1. **The real device tree** for this exact phone/build (`DeviceTree.v57ap.im4p`, FourCC `dtre`,
+   matching the FourCC every binary this project has examined checks for). Decompressed it and
+   found the actual, literal on-device value of `mix-n-match-prevention-status`: **it is set to
+   0** on this exact production build. Recording this precisely rather than interpreting it:
+   this project has not independently confirmed which polarity (0 vs non-zero) means
+   "prevention active" vs "prevention inactive" in TXM's own consuming code — that would need a
+   careful re-read of the comparison logic already decompiled earlier today
+   (`FUN_fffffff0170676cc` et al.) against this concrete value, not a guess. This is now a real,
+   ground-truth data point to check that logic against, rather than abstract code with unknown
+   inputs.
+2. **The actual Exclaves secure-kernel ("SK") binary itself** (`SYSTEM/kernel`, extracted from
+   `exclavecore_bundle.t8150.RELEASE.im4p`'s internal `BUND` container format, which `ipsw`
+   parses natively). This is a proper Mach-O 64-bit arm64e executable — unlike SPTM and TXM,
+   which load as headerless raw blobs requiring a guessed Ghidra base address, this one has a
+   real Mach-O header, so Ghidra can determine its true load address and symbol/segment layout
+   automatically. Also pulled four more Exclaves-related binaries from the same bundle:
+   `APP/roottask`, `APP/roottask.brkr_artifact`, `APP/pmm_exclave`, `APP/sharedcache`.
+
+**Immediate next steps**: (a) re-check the mix-n-match polarity against this real 0 value using
+already-decompiled TXM code rather than guessing; (b) open the real SK kernel binary properly in
+Ghidra and directly check the two concrete, already-named open questions the academic paper
+raised but could not resolve itself: whether the SK SVC #0 function-table index has any actual
+bounds check, and whether the "exclaves_service_fallback" domain-check-skip path exists and is
+enabled by default on this build.
