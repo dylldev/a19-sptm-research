@@ -9246,3 +9246,36 @@ SPTM-operation, and now TXM-property audits have all converged on tonight.
 Remaining open items, unchanged from the last two entries: the other ~14 jump-table targets in
 `0x100-0x10f` not yet decoded, and finding exactly what writes the device-mode global to confirm
 there is truly no software-only path to it.
+
+---
+
+## 2026-12-31 (DIRECT HIT: found the literal "mix-n-match-prevention-status" check function in TXM, precisely located. This is the project's original target property, found for the first time -- the call site that actually triggers it at validation time is the clear next step.)
+
+Continuing the manual decode of the `0x100-0x10f` jump table from the last entry, one target
+resolved to real, substantive code rather than a simple pointer-return stub:
+
+```
+FUN_fffffff01706d87c (reached as domain ID 0x10d / 269 in the dispatcher):
+    local_14 = 0; local_20 = 4;
+    iVar1 = property_lookup("mix-n-match-prevention-status", &local_14, &local_20);
+    return iVar1 == 0 && local_14 == 0;
+```
+
+**This is the literal property name this entire project has been searching for since the
+start**, now found verbatim in TXM and precisely located for the first time. The function
+returns `true` only when the property lookup succeeds and the returned status value is exactly
+`0` -- i.e. it reports "mix-n-match prevention is OFF" only when that property is explicitly set
+to `0`. This is a real, concrete, on-target result, not a renamed or inferred construct.
+
+Traced one level up: this check is reached only through the big domain-ID dispatcher found two
+entries ago (`FUN_fffffff01706d560`, selected by passing ID `0x10d`), which in turn is wired up
+as a callback inside TXM's own boot-time registry-init routine (`FUN_fffffff01706cec0`, which
+also sets up unrelated boot-config properties like `secureboot-certificate-format` and
+`cryptex1-key-scheme` -- confirmed as ordinary init plumbing, not the actual decision point).
+
+**Not yet found, and the clear, concrete next step**: the actual call site that invokes the
+dispatcher with ID `0x10d` specifically at real manifest-validation time -- that caller is where
+the real decision logic lives (what happens when mix-n-match prevention is reported as off:
+whether that relaxes a check, and whether the underlying property can be set to `0` by anything
+other than Apple's own signed manifest). This is now the single most direct, promising thread in
+the whole project, closer to the original goal than anything found in prior sessions.
