@@ -5437,3 +5437,22 @@ guest-exit teardown, raising real doubt about whether `GUEST_EXIT` is ever actua
 anything — but this is still not confirmed either way. Locating and tracing the real per-call
 dispatcher (reachable through the exception vector at `0xfffffff0270bd400`, confirmed to contain
 real but not-yet-function-bounded code) remains the critical next step to resolve this.
+
+---
+
+## 2026-12-30 (dead end: the first recognized function after the exception vector table is just another copy of the boot/EL2-setup code, not the per-call dispatcher; pausing this sub-investigation, returning to the function-ID breadth sweep)
+
+Tried locating SPTM's real per-call function-ID dispatcher via the exception vector table.
+Ghidra's first function recognized after the vector region, at `0xfffffff0270bf000`, decompiled
+to pseudocode byte-for-byte identical to the earlier-reviewed `__start` boot/EL2-setup routine
+(page-table bootstrap, MAIR/TCR/TTBR setup, diversifier-register poisoning with the `0xfeedface...`
+pattern). This means the synchronous-exception vector's early branch leads back into boot-style
+setup code under some condition (most likely a cold-reset or catastrophic-recovery exception
+path), not the normal per-call operation dispatcher I was looking for. This sub-investigation has
+now hit a dead end twice (the exported `__start` symbol, and now the vector table's first real
+function), so I'm pausing it rather than continuing to spend effort on it with no progress, and
+returning to the still-open breadth sweep of unreviewed function IDs. The six null-handler
+function IDs documented earlier remain a genuine, unresolved open question — just not one I can
+make further progress on right now without a different approach (e.g. finding the dispatcher via
+TXM's side of the XNU<->TXM hop mechanism already mapped earlier today, which might reveal the
+calling convention SPTM's own dispatcher shares).
