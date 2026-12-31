@@ -7790,3 +7790,24 @@ the same type"`). Same pattern as everything else audited today: named, fail-clo
 checks at every step rather than silent assumptions. No new concern raised; this strengthens
 rather than changes the "no flaw spotted yet, audit not complete" status already logged for
 this component.
+
+---
+
+## 2026-12-30 (pmm_exclave badge/client-tracking checks: same rigorous pattern, no issue found; also confirmed it has its own upcalls-codegen glue, a lead for next session, but its xrefs didn't resolve either)
+
+Checked pmm-server's client/badge bookkeeping (the system that associates incoming requests
+with the right client): explicit consistency checks (`"client badge inconsistency (%u != %u)"`,
+bounded allocation `"ran out of badges (%u + %u > UINT16_MAX)"`, and range validation on
+predefined badge numbers) — same fail-closed, explicitly-checked style as the frame allocator
+and the mint-object path. No issue found.
+
+Also found that `pmm_exclave` has its own generated Tightbeam IPC glue file,
+`exclaves_upcalls_v2_C.c` (confirmed via embedded build path, same as pmm-server's other
+source files) — meaning PMM registers for upcalls of its own, separate from the
+`XnuProxyComponents` Swift-side handlers being chased in `sharedcache`. Tried to find the real
+dispatch code via xrefs to this filename string (expecting better luck than the Swift blobs,
+since this is a pure-C generated file) — **still came back empty**, even for plain C code this
+time. This string is almost certainly only referenced from an assertion macro's `__FILE__`
+argument, which Ghidra's static analysis doesn't always resolve to a direct xref the way a
+direct call does. Not the same cause as the Swift blocker — a different, narrower tooling gap
+specific to this one lookup pattern. Noting it, not re-trying the identical approach again.
