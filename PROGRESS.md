@@ -9602,3 +9602,40 @@ state-already-set guards before any register write, and a real, bounded call int
 audited root-switch logic. No flaw found. This adds one more concretely-characterized,
 previously-opaque SPTM operation to the session's running map, even though its exact name stays
 honestly unconfirmed.
+
+---
+
+## 2026-12-31 (BIG NEW LEAD: found SPTM's complete hibernate-resume verification routine, source file confirmed, and this is a classic replay-attack surface -- genuinely the most promising unexplored area found tonight, logged as a clear next-session target given its size)
+
+A false lead resolved into a strong new one: `sptm_rorgn_hmac` turned out to be a struct field
+name, not a function, inside a real assertion string
+(`"memcmp(hib_header_copy->sptm_rorgn_hmac, zeroHMAC, HIBERNATE_HMAC_SIZE) != 0"`). Its xref
+leads into one large function (`FUN_fffffff027107be4`, ~76,000 characters of decompiled code --
+far bigger than anything read tonight) that is SPTM's complete hibernate-resume restoration and
+verification routine. The compiler's embedded source path confirms exactly where this comes
+from: `.../Sources/SPTM/sptm/boot/hib/hibernate_restore.c`.
+
+**Why this matters more than it might first look**: hibernate-resume is a textbook
+replay-attack surface -- if a device can be made to resume a hibernation image that is older
+than its current state but still carries a technically-valid signature/HMAC from when it was
+saved, that is conceptually the same class of attack as the mix-n-match/anti-replay problem
+this whole project is built around, just via a different mechanism (resuming old *state*
+instead of booting old *code*). This has not been looked at from this angle before in this
+project.
+
+What's confirmed from the first portion read: before any real verification, the function checks
+that every one of the header's several HMAC fields (image header, handoff, two page-HMACs,
+protected metadata, the SPTM read-only-region HMAC, hibernate-segments HMAC, and conditionally
+XNU's own read-only-region HMAC) is not all-zero, validates the image1 size with an explicit
+overflow check, and begins setting up an actual HMAC computation (tagged `"HOFF"` -- handoff)
+before comparing it against the header's stored value. This is consistent with the same
+careful, fail-closed pattern as everything else in SPTM.
+
+**Not yet read, and the clear, well-scoped next-session target**: the rest of this very large
+function. The single most important question to answer there: is there anything in this image
+(a counter, a monotonic generation number, a nonce) that is checked to ensure the resumed
+hibernate image is the *most recent* one and not an older, still-validly-HMAC'd snapshot? If
+such a check exists and is sound, this closes cleanly like everything else tonight. If it is
+missing or weak, that would be the first genuinely new, real finding of this kind in the whole
+project. This is flagged as the clear priority for whoever continues this research next,
+precisely because of its size (not something to rush through in the remaining time tonight).
