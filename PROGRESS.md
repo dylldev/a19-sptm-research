@@ -8405,3 +8405,18 @@ possessing a genuine Apple-signed internal profile carrying one of these 25 spec
 which is not something static analysis of this binary can produce. Whether any such profile has
 ever leaked or is known in jailbreak-research circles is a question for a different kind of
 search (leaked-document archives, jailbreak community knowledge), not more binary analysis.
+
+---
+
+## 2026-12-31 (Checked for public knowledge of these 25 UUIDs or the AppleInternalProfile exemption: nothing found, a genuine negative result; noting one unverified external lead without acting on it)
+
+Web search for the exemption mechanism and for `AppleInternalProfile` leaks turned up nothing
+that confirms or documents either. One tangential, **unverified** result: a GitHub repo
+(`FAHAD21313/ios-priv-entitlement-probe`) claims, for iOS 27.0.1 (close to this device's
+27.2), that "the kernel never verifies a provisioning profile's own CMS chain" — a
+self-published claim with no independent confirmation found. Noting this only as an external
+lead for the user's own judgment, not verifying or acting on anything from that repository
+(unvetted third-party code is not something to run or trust based on its own claims).
+
+Applying the same `__const`-section code-pointer scan used to find TXM's property-type tables
+to SPTM next, since that scan was only done on TXM so far.
