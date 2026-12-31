@@ -5468,3 +5468,12 @@ method. This operates on the same "shared region ID" state machine already seen 
 value, rejects the `0xff` "unassigned" sentinel shared-region ID with the same message seen in
 `NEST_REGION` earlier, and validates the owning FTE's type-class before reading its type-specific
 data, matching the consistent validation style seen throughout today's review. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UPDATE_DISJOINT: pure passthrough to the already-audited UNMAP_TABLE core helper; no bug)
+
+Confirmed `UPDATE_DISJOINT`'s real handler (`FUN_fffffff0271101f8`) via the dispatch-table-triple
+method. It is a zero-validation passthrough directly into the shared core routine
+(`FUN_fffffff02710f34c`) already reviewed for `UNMAP_TABLE` (null-callback rejection, type-class
+consistency, overflow-safe count checks). Inherits that already-confirmed safety. No bug found.
