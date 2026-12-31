@@ -8795,3 +8795,28 @@ operation table now has a confirmed real name attached. Remaining clusters: `spt
 individual names (`sptm_broadcast_tlbi`, `sptm_find_io_filter_entry`, `sptm_compute_io_ranges`,
 `sptm_pmap_io_ranges`, `sptm_batch_sign_user_pointer`, `sptm_allow_vm_isa_internal_guests`, and
 a few others) not yet tried. Continuing through these next.
+
+---
+
+## 2026-12-31 (Caught a real flaw in my own matching method on the densely-packed cputrace cluster -- several results collided with earlier matches; flagging all of these as unreliable rather than reporting them as clean new matches)
+
+Ran the same name-to-table-entry matching on the 9 remaining `sptm_cputrace_*` names, and the
+results don't hold up: `sptm_cputrace_hib_wake` landed on the exact same address already
+matched to `sptm_hib_begin` in an earlier entry, and four different `cputrace_va_*` names all
+collapsed onto the same address already matched to `sptm_resume_cpu`, while two more collapsed
+onto the address already matched to `sptm_cputrace_start`. That is too much collision to be
+real shared handlers (unlike the earlier, much smaller instances of two names sharing one entry,
+which made semantic sense) — it means my "nearest preceding table address within 0x3000"
+heuristic breaks down in this tightly-packed code region, most likely because several small
+helper functions sit between widely-spaced real table entries, and the heuristic can't tell
+which table entry actually owns which helper when they're not laid out in matching order.
+
+**Correcting course honestly**: none of these 9 cputrace results are being added to the
+confirmed-name list. The ~49-of-158 count from before this entry still stands as reliable (each
+of those was checked for a single, unambiguous consistent match across all of a name's xrefs,
+which is what gave confidence); this batch is the first to fail that same consistency check, so
+it's being discarded rather than reported as progress. The matching method itself needs a
+tighter heuristic (likely: confirm candidate functions don't contain any *other* name's
+assertion string before accepting a match) before being trusted in densely-packed regions like
+this one. Not fixing that refinement tonight; flagging it as a known limitation for next
+session instead.
