@@ -7487,3 +7487,26 @@ already-named open questions from the academic paper (SK syscall-table bounds, a
 job on this thread should be identifying which of these five binaries (or a still-missing one)
 actually contains the SK kernel's own syscall/GENTER dispatch logic, then searching it
 specifically.
+
+---
+
+## 2026-12-30 (honest tooling-limitation finding: Swift protocol/dispatch metadata in roottask does not decode cleanly in isolation -- needs the sharedcache alongside it, not a dead end)
+
+Tried to find the real upcall-handler dispatch logic (the functions behind strings like
+`MemoryUpcallsPrivateHandler`, `StorageUpcallsPrivateHandler`, etc. found earlier today) using
+REA's Swift dispatch-metadata inspector on `roottask` alone. It found all **861** Swift
+protocol conformances in the binary, but **every single one decoded only partially** — each
+protocol-metadata pointer came back "unmapped or ambiguous." This is a real tooling limitation
+worth recording plainly rather than pushing past: Swift's compact relative-pointer metadata
+format depends on the binary's full, correct runtime layout, and `roottask` was extracted and
+analyzed standalone, without the `sharedcache` file pulled alongside it today (`APP/sharedcache`,
+21.9MB) that almost certainly holds the actual Swift runtime type metadata these pointers
+resolve against.
+
+**Next concrete step, not vague**: re-run this same Swift dispatch-metadata inspection with
+`sharedcache` loaded as a dependency/context image alongside `roottask`, rather than `roottask`
+alone — that's the standard way Swift ABI tooling resolves these pointers, and it's the most
+likely fix. If REA's tool doesn't support multi-image analysis directly, the fallback is to
+check `sharedcache`'s own exports/symbols for the resolved handler implementations by name
+(e.g. a demangled symbol matching `MemoryUpcallsPrivateHandler`) and cross-reference manually.
+Logging this precisely so it isn't retried pointlessly next session.
