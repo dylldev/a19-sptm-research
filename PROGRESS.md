@@ -6696,3 +6696,16 @@ not found after four separate tracing attempts across two sessions' worth of wor
 confirmed exploitable bug has been found yet, consistent with the user's own note that a real
 bypass exists but was never published — today's work has eliminated several plausible candidates
 with real rigor and narrowed the remaining search meaningfully, rather than finding it outright.
+
+---
+
+## 2026-12-30 (RESOLVED: the real UNCONDEMN_LEAF_TABLE handler, closing the last genuinely unreviewed item from an earlier correction)
+
+Finished reviewing `UNCONDEMN_LEAF_TABLE`'s real handler (`FUN_fffffff0270d8794`), left open since
+an earlier correction established it has nothing to do with leaf-table page operations. It's a
+small early-boot hardware-configuration write: gated by the same one-way bootstrap-stage ratchet
+confirmed throughout this project (panics if boot has already passed the expected stage), and,
+only if a capability flag and a hardware feature-bit check both pass, writes one 4-byte value
+into a fixed low-level register offset. No locking or page-table logic of any kind — a tiny,
+correctly-scoped, boot-only configuration step. No bug; this closes the last specific item named
+as genuinely unreviewed in that earlier correction.
