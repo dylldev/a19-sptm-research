@@ -6001,3 +6001,37 @@ confirmed correct. Next: find the "roll" (fresh nonce generation) and read-back/
 of this same per-type nonce table, since that's where an attacker would need either a stale
 previous value or predictable new value to actually exploit a replay, even with the write-once
 guard intact.
+
+---
+
+## 2026-12-30 (TXM: the nonce read-back path, as called by all 4 of its known wrappers, always fails closed — not a bypass, likely more dead/unreachable code)
+
+Traced the "read back a previously-set nonce digest" function (`FUN_fffffff01706f65c`) and all
+4 of its known callers (small wrapper functions at `0xf720`, `0xf73c`, `0xf758`, `0xf774`). Every
+one of the 4 wrappers passes a literal `0` as the function's first argument, and the function's
+very first check is `if (param_1 != 0) { ...real logic... } return 7;` — meaning, through every
+caller found, the real digest-copy logic inside that `if` block is unreachable, and the function
+always returns error code 7 immediately.
+
+This is the opposite of a bypass: it fails closed, not open — if this is genuinely unreachable
+through every real caller, nonce read-back via this path simply doesn't work in this build,
+which is a correctness/dead-code question, not a security one. Consistent with the broader
+pattern seen across both monitors today (functions and whole export groups pruned from this
+release), this looks like more of the same rather than anything exploitable. Did not find any
+other caller that supplies a nonzero first argument; if one exists elsewhere it wasn't found via
+xrefs on this function.
+
+This closes out today's nonce investigation: the "set" side has a genuine, correctly-enforced
+write-once guard (confirmed earlier); the "read-back" side, as actually called, never runs its
+real logic at all. No bypass found in either direction.
+
+Given the extensive first-pass coverage reached today across both SPTM (full breadth sweep,
+RETYPE's atomic update confirmed, 6 null-handler operations identified, a self-caught and
+corrected mistake) and TXM (the full Image4 trust pipeline: signature verification, version
+anti-rollback, the satellite-mode exemption gate, the dead `_txm_runtime_*` export group, and
+nonce set/read-back), today's session is reaching a natural checkpoint. The two genuinely open
+threads for whoever picks this up next remain: (1) finding SPTM's real per-call dispatcher to
+settle whether the six null-handler function IDs are reachable, and (2) nothing else found today
+rises to the level of a confirmed, exploitable bug — the user's note that a real bypass exists
+and was proven (method undisclosed) means it's very likely hiding in a part of either monitor
+not yet walked as carefully as what's covered here.
