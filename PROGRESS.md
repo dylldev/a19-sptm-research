@@ -7640,3 +7640,39 @@ applied, which REA may handle differently with different options not yet tried),
 different reverse-engineering tool built specifically for Swift ABI metadata. Also worth trying
 next: Ghidra's own Swift analyzer extension if REA exposes it, or manually resolving a handful
 of relative pointers by hand from the raw bytes to prove the technique before scaling it up.
+
+---
+
+## 2026-12-30 (DIRECTLY RELEVANT finding on the Terminus/A19 premise question: a specific public bug report names this project's exact device, iPhone18,3, failing with "invalid kernel range" on the A19 port of Terminus)
+
+Following up on the earlier-flagged Terminus chip-coverage question, checked the
+`lxreeeeeeeeenz/mte-ane-research` repo (the lead from today's earlier web search, not yet
+investigated). Key findings, read directly from its README via a subagent fetch:
+- This repo's own kernel-R/W starting point is a *different, newer* route than the original
+  Terminus: an "ANE HWX parser OOB write" (an out-of-bounds write in how the Neural Engine
+  parses model files), not the original A12/A13-era bug. It explicitly states **"No SPTM
+  bypass needed. No MTE bypass needed"** for its own next step (a JOP/PAC-disable trick), and
+  its own feasibility table marks direct SPTM-protected operations (page-table MTE bits, tag-
+  storage writes) as "No — SPTM sole authority" / "No — SPTM domain ownership." So this repo is
+  not itself claiming any SPTM/TXM bypass — it's working on a different privilege layer.
+- This ANE-based kernel R/W route is being integrated into a public jailbreak-tooling project,
+  **`lara-f2`** (multiple forks: `Eld3rly/lara-f2`, `Ping-2o/lara-f2`), explicitly described as
+  "Terminus / MTE / wide-VA fixes for iPhone18,x."
+- **Found a bug report naming this exact device**: `Ping-2o/lara-f2` issue #236, *"iPhone 17
+  Pro Max (A19 Pro, iOS 27.0.1) — Terminus socket initialization fails with invalid kernel
+  range (-4)"*, and a second report, `Eld3rly/lara-f2` issue #2, *"[BUG] Exploit fails on iPhone
+  17 (iPhone18,3) running iOS 27.0.1 — invalid kernel range"* — **iPhone18,3 is this project's
+  exact device model identifier.** A third report describes a full device reboot on iPhone Air
+  (A19 Pro) when initializing. The project's own release notes for the build claiming A19
+  support list its actual tested device as an iPhone18,1 (a different A19 variant), not
+  iPhone18,3.
+
+**What this means, stated precisely**: there is active, real, public effort porting an ANE-
+based kernel read/write primitive (a different bug than the original A12/A13 Terminus) to A19
+chips including this project's exact device — but the public reports found today describe it
+currently *failing* on iPhone18,3 specifically, not confirmed working. This refines, rather
+than fully resolves, the earlier-flagged premise question: there is no evidence yet, from what
+this project has found, that a reliable kernel read/write primitive exists on this exact phone.
+Still a question only the user's own hardware/testing can answer, not something static research
+settles — but now backed by a specific, named, directly-relevant source rather than a general
+chip-generation claim.
