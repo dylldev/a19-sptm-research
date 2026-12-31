@@ -5834,3 +5834,25 @@ individually has diminishing returns without the real Apple header definitions f
 Shifting focus for the remainder of today back to a concrete, boundable item: finishing the
 still-partially-reviewed `SPTM_TAG_PAPT_MULTIPAGE` shared core on the SPTM side, which was
 explicitly left as "not fully exhaustive" earlier today.
+
+---
+
+## 2026-12-30 (RESOLVED: finished SPTM_TAG_PAPT_MULTIPAGE's shared core, the "untag" half — no bug found, closes the last partially-reviewed SPTM item)
+
+Finished reviewing the untag path of `SPTM_TAG_PAPT_MULTIPAGE`'s shared core
+(`FUN_fffffff027114cc8`), left only half-reviewed earlier today. The untag path: validates the
+target type is genuinely "xnu-taggable" (specific type-class and flag checks) before touching
+anything, panicking otherwise; validates type-class consistency between the entry and its
+type-specific data before reading the refcount (same discipline as RETYPE); decrements that
+refcount with an explicit underflow guard (panics on double-release); separately releases a
+second, lock-like field with its own guard against an already-bad state; performs the correct
+TLB-invalidation barrier sequence before finalizing the untag, and explicitly refuses (panics)
+an attempt to defer that invalidation for an untag operation specifically, treating that
+combination as nonsensical rather than silently allowing it. No bug found.
+
+This closes out `SPTM_TAG_PAPT_MULTIPAGE` as fully reviewed (both tag and untag paths), the last
+item carried as "not fully exhaustive" from earlier today. Between this and today's earlier
+items, every SPTM function ID with real code and every shared core it uses has now been reviewed
+to a consistent standard. Continuing into TXM's shared policy-lookup engine
+(`FUN_fffffff017070ed4`) next, since that's the piece several of today's TXM anti-replay policy
+checks (`rpnh`, `vnum`, and likely `EPRO`/`ESEC`) all funnel through.
