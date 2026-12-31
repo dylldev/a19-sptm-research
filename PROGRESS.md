@@ -5293,3 +5293,15 @@ not a TTBR switch), `REGISTER_EXC_RETURN` (a CPU-ID consistency lookup, not exce
 registration), and now `CPU_ID` (physical-aperture range bootstrap, not an ID accessor). No bug
 found; flagging this as a recurring naming pattern worth keeping in mind for the remaining
 unreviewed function IDs, rather than assuming any name describes its real implementation.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SURT_ALLOC: confirms a correctly-guarded slot allocator with a double-alloc guard and underflow-checked free-count; no bug)
+
+Confirmed `SURT_ALLOC`'s real handler (`FUN_fffffff02710f09c`) via the dispatch-table-triple
+method. This allocates one slot (index bounds-checked against a max of 14) from a per-CPU "SURT"
+slot table, reusing the same per-CPU PAPT-aware address-resolution helper seen in `CPU_ID`'s
+review. Confirmed a genuine double-allocation guard (the target slot must read as exactly zero
+before being claimed, panicking otherwise), a type-class consistency check on the owning FTE's
+type-specific data, and the standard refcount-release discipline. No bug found. Moving to its
+counterpart `SURT_FREE` next.
