@@ -8932,3 +8932,34 @@ in particular (comparing param_1/param_2 against a stored range-restriction reco
 single most interesting spot to re-examine carefully in a future pass, since an off-by-one or
 wrong-field comparison there is exactly the class of bug that would let one DMA-capable device
 access memory meant for another.
+
+---
+
+## 2026-12-31 (Second, closer pass on the DART access-control check flagged above: the comparison logic itself is correct, but the whole check is conditional and may not apply to every page -- a real, specific thing to verify further, not yet a confirmed bug)
+
+Went back for a careful second read of the device/stream/offset comparison flagged as the most
+interesting spot in `sptm_t8110dart_map`. Two findings:
+
+1. **The comparison logic itself is correct.** It's written as one combined condition (device
+   ID mismatch OR stream ID mismatch OR offset mismatch) that triggers the panic -- which is
+   the textbook-correct way to require all three to match (device AND stream AND offset);
+   initially worried this might be miscombined, but re-reading it carefully, it is not. No
+   flaw here.
+
+2. **However, this entire check is conditionally skipped**, guarded by
+   `if ((DAT_fffffff0270ad528 != 0) && (*pcVar13 == '\0'))` -- meaning the device/stream/offset
+   ownership check only runs at all if (a) a global IO-range-restriction table exists, and (b)
+   this specific physical page already has an active restriction-table entry recorded for it.
+   **If a physical page was never registered in that restriction table, this particular
+   ownership check is skipped entirely for it, and the mapping proceeds with no device/stream
+   verification at this point in the function.**
+
+Flagging this precisely and honestly: I have **not** confirmed this is an exploitable gap --
+it's entirely possible (even likely) that every physical page meant to be protected from
+cross-device DMA access gets a mandatory restriction-table entry during boot/initialization,
+in which case this conditional check behaves exactly as intended (no need to re-check pages
+that were never meant to be restricted in the first place). But I also haven't confirmed that
+guarantee holds. **The concrete next step, clearly scoped for a future session**: find where
+the IO-range-restriction table (`DAT_fffffff0270ad528`) gets populated, and determine whether
+registration is mandatory for all sensitive physical memory or left optional/best-effort. That
+answer decides whether this is a real finding or expected, intentional behavior.
