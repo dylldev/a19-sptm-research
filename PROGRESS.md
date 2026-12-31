@@ -8200,3 +8200,36 @@ entries: 10 shared stack-probe stub, 4 distinct real functions, all now examined
 no flaw found anywhere in it; one entry is confirmed timing-attack-hardened. This is a genuinely
 new result for this project (this table was never fully readable before today's chained-fixup
 decode breakthrough) even though it didn't turn up a bypass — closing it as thoroughly checked.
+
+---
+
+## 2026-12-30 (Major new lead: found TXM's real manifest-property-type descriptor table, including the BNCH (boot nonce) property -- directly relevant to the anti-replay thread)
+
+Scanned TXM's entire `__DATA_CONST.__const` section (54KB) for every 8-byte slot that resolves
+to a real address inside `__TEXT_EXEC.__text` (1140 of them), then looked for repeated
+structural patterns. Found **17 distinct 18-entry runs of real function pointers** — a
+consistent object shape repeated 17 times: an 18-method vtable followed by a small tag/type
+field and (for several entries) an 8-byte FourCC-style tag stored twice, once forward and once
+byte-reversed (e.g. `HCNB` followed by `BNCH` — the second half is literally the first spelled
+backward, evidently a cheap self-consistency convention, not a coincidence, since this exact
+forward+reverse pairing repeats across every tagged entry: `fcbs`/`sbcf`, `ORPC`/`CPRO`,
+`hcnl`/`lnch`).
+
+**The real tag is `BNCH`** (the readable, forward-spelled half) — this is a documented, public
+Apple IMG4 manifest property tag, standing for the boot nonce hash, used specifically in the
+anti-replay/nonce-burning mechanism. Finding it as one of these 17 property-type descriptors,
+each with its own 18-method vtable, is a direct, concrete hit on the long-standing "15-entry
+anti-replay policy table" thread from earlier sessions — this is very likely the real structure
+that thread was trying to find, just with an 18-method vtable per entry rather than a flat
+15-value table, and 17 property types rather than 15 (close enough to suggest the original
+count was an estimate, not firsthand).
+
+Other identified tags, stated as raw extracted fact only (no invented meaning): `2amv`, `namv`,
+`tb1c`, `3amv`, `nv1c` (five property types with a slightly different trailing layout — small
+counts/offsets instead of a plain tag pair), plus `fcbs`, `ORPC`, `HCNB`/`BNCH`, `hcnl`/`lnch`,
+and two with no tag at all (just zeros). All 17 vtable addresses logged for direct follow-up:
+`0x170263b8` (BNCH's own slot is the first one found, tag confirmed at its trailing field),
+`0x1702b450` (`hcnl`/`lnch`), and the others listed in this session's scratch output. Next step:
+decompile the 18 methods of the BNCH entry specifically, since that is the one most likely to
+contain the real nonce-exemption logic this project has been trying to find since early
+sessions.
