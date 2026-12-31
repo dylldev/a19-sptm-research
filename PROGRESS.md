@@ -5213,3 +5213,16 @@ worse.
 
 This remains an open, flagged item — continuing the sweep of other function IDs and planning to
 return to locating the real dispatcher next.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_MAP_TABLE: confirms the same empty-slot/type-compatibility/refcount discipline as MAP_PAGE, one level up the page-table hierarchy; no bug found)
+
+Confirmed `MAP_TABLE`'s real handler (`FUN_fffffff02710dd7c`) via the dispatch-table-triple
+method. This is the intermediate-level counterpart to `MAP_PAGE` (installing a new child page
+table into a parent, rather than a leaf page into a table): confirms the same root type-class and
+level/attr-index bounds checks, a parent/child page-table type-compatibility check via the same
+permission-mask tables seen in RETYPE and NEST_REGION, a requirement that the target slot (and,
+for a freshly-allocated child table, every slot across its whole slab) read as completely empty
+before the new table is installed, and the standard correctly-ordered refcount-release sequence
+afterward. No bug found. Continuing the sweep.
