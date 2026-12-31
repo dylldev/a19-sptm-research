@@ -7527,3 +7527,28 @@ locate the concrete witness-table functions behind `MemoryUpcallsPrivateHandler`
 `StorageUpcallsPrivateHandler` — those are the two most security-relevant ones (crossing the
 XNU/Exclave boundary for memory and storage operations) to check first for a missing
 capability/domain check.
+
+---
+
+## 2026-12-30 (NEW: pmm_exclave identified as an L4-style capability-kernel physical memory manager -- the most promising Exclaves component found so far for security logic, rigorously self-checking on first look)
+
+Opened `pmm_exclave` (589KB, the smallest and fastest-to-analyze of the five Exclaves binaries
+pulled today) and found it's genuinely different in kind from `roottask`: it's a low-level
+**L4-microkernel-style capability manager** — string evidence includes `L4_ErrorCodeCapInvalid`,
+`L4_ErrorCodePermissionInvalid`, `L4_ErrorCodeSlotInvalid`, and an internal "VAS" (virtual
+address space) subsystem with its own abort/assertion framework (`[VAS abort in function %s at
+line %d]`). "PMM" = Physical Memory Manager. This is the actual low-level resource-allocation
+and capability-enforcement layer for the whole Exclaves ecosystem — a much more promising place
+to look for a security gap than `roottask`'s high-level Swift upcall-routing code.
+
+Checked one concrete function behind the `_check_cap_reserve` string (`FUN_0803544c`): it
+asserts two capability-system invariants before proceeding (a temp-capability free count must
+equal a fixed constant, and a pending-move-capability count must be zero) and hard-aborts via
+the VAS panic path if either is violated — consistent with the rigorous, fail-closed pattern
+confirmed everywhere else in this project today.
+
+**Next step**: systematically walk this binary's `L4_ErrorCode*` and `VAS abort` call sites —
+there are clearly many (seen partially in the earlier string grep) — looking specifically for
+any capability or permission check that's missing, not just asserted. This binary is small
+enough to fully map in reasonable time, unlike `roottask` (29,631 functions) or `sharedcache`
+(21.9MB, still being opened as of this entry).
