@@ -6219,3 +6219,32 @@ compounding a wrong guess under time pressure, logging this as the clearest unre
 a dedicated future session (ideally starting from where the Image4 "environment" object itself is
 constructed and its `+0x30` slot populated, rather than searching outward from fuse-related
 strings) rather than continuing to guess at connections right now.
+
+---
+
+## 2026-12-30 (mix-and-match environment callback: two tracing attempts didn't land it; parking for a future session rather than continuing to guess)
+
+Tried to find where Image4's shared per-boot context structure's `+0x30` field (the "does the
+environment enable mix-and-match" callback, checked in `FUN_fffffff0170720cc`) gets populated.
+Searched for a direct `str ..., [reg, #0x30]` write in the Image4 address range and found one
+candidate (`FUN_fffffff01707018c`), but decompiling its containing function showed it's an
+unrelated byte-swap/packing routine writing to a local stack offset, not to the shared context
+object — a false positive from too narrow a search pattern. The context structure itself
+(`FUN_fffffff01706fa08()`) is used identically at 84+ call sites throughout Image4 evaluation, so
+there's no single dedicated "environment setup" function to find — the `+0x30` field could be
+set during any of several boot-time init paths, which a blind search-instructions pattern isn't
+well suited to pin down.
+
+Given two attempts (the fuse-check function, now confirmed to be registered for something else
+entirely; and this direct-write search, which hit a false positive) haven't landed it, parking
+this specific thread rather than continuing to guess at connections — the risk of compounding
+wrong leads under continued searching outweighs pushing further right now. This remains the
+single most promising open security question from today's work, worth a fresh, carefully-
+planned attempt (likely starting from Image4's boot-time module-initialization entry point and
+reading forward systematically, rather than searching backward from scattered string/instruction
+matches) in a future session.
+
+Shifting to a bounded, concrete SPTM-side task flagged earlier today but not finished:
+`HIB_FINALIZE_NON_WIRED`'s write-primitive bounds tables were given only moderate (not
+exhaustive) confidence that they're boot-locked rather than runtime-manipulable. Going back to
+settle that more rigorously.
