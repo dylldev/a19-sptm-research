@@ -9010,3 +9010,29 @@ example of exactly the kind of self-check this project's ground-truth rule exist
 to retract a wrong claim than let it stand. Re-deriving the real `sptm_tag_op` table entry
 properly is a clearly scoped task for a future pass (trace the assertion strings' containing
 function by address range instead of by nearest-table-entry, then find what calls that function).
+
+---
+
+## 2026-12-31 (Audited the shared bulk-region-operation engine behind sptm_update_region/disjoint_op. Same rigorous pattern; no flaw found)
+
+Traced `sptm_update_region` down into its real worker, `FUN_fffffff02710f34c` -- a generic
+engine for bulk per-page region operations that takes two caller-supplied function pointers
+(a "preflight" and a "finalize" callback) and applies them across every page in a range. It:
+explicitly rejects null callback pointers outright (`"preflight or finalize mapping operation
+function pointers are NULL"`), validates the physical range and alignment before starting,
+walks the range doing proper reference-count release with the same overflow-safe pattern seen
+throughout the session, invokes the caller's preflight callback per page with the frame's
+current state, and only applies TLB/cache barriers once, in a batch, after all the per-page
+preflight work completes (for correctness and performance). No flaw found in the portion read.
+
+**Honest overall assessment at this point in the session**: every single function read in depth
+tonight -- `sptm_retype`, `sptm_map_page`, `sptm_unmap_table`, `sptm_t8110dart_map`,
+`sptm_switch_root`, and this region-operation engine -- has shown the same pattern: explicit,
+fail-closed validation before every single state change, careful barrier ordering for hardware
+correctness, and overflow-safe reference counting. This is a genuinely high-quality, carefully
+engineered codebase from a security standpoint. No exploitable bug has been found in any
+function read so far. That is itself an honest, useful conclusion to record, not a null
+result -- it means the practical path forward is either continuing to audit the remaining
+~108 unaudited operations for the one place this discipline slips, or looking at interactions
+*between* operations (race conditions, TOCTOU windows between separate calls) rather than bugs
+within any single one, since every individual function examined has been solid on its own.
