@@ -9481,3 +9481,27 @@ what sets that parameter bit, so it is being logged as a precise observation, no
 parameter and under what conditions its bit 0 can be set -- that is the one piece needed to say
 definitively whether this "nonce not required" path is reachable only from Apple's own
 legitimate low-security boot stages or from anywhere broader.
+
+---
+
+## 2026-12-31 (Traced the anti-replay evaluator's caller chain up two more hops; the chain now reaches TXM's main large manifest-parsing entry point, too large to safely read in one pass -- honest checkpoint before tackling it carefully)
+
+Followed `FUN_fffffff017072f00`'s one caller (`FUN_fffffff017073d50`, confirmed as a trust-
+evaluation wrapper with its own idempotency guard -- a `+0x1d0` byte flag on the evaluation
+context that's checked for "already evaluated" and set to `1` only after the first stage,
+subsequent stage, and the earlier-established checks all succeed; not itself a bypass, just
+normal state tracking). That wrapper has three callers, all into one very large (over 7000
+characters of decompiled pseudocode) manifest-parsing entry point
+(`FUN_fffffff017041990`) -- almost certainly TXM's actual public "evaluate this Image4
+manifest" API surface.
+
+Stopping short of reading that huge function in one pass tonight: it's long enough that a
+careless read risks exactly the kind of misattributed-constant mistake already caught and
+corrected twice earlier tonight (the mix-n-match dead-path scare, the nonce-domain/node-registry
+mixup). Logging precisely what's known and what's the clean next step rather than guessing at
+its contents: **this function is where the actual answer to "what determines the `param_2` bit
+checked in the anti-replay evaluator" almost certainly lives** -- it's the entry point that
+receives a raw manifest from whoever calls TXM, so tracing its parameters carefully (in
+particular, whatever gets copied into the field at offset `+4` that becomes `lVar4`, the context
+pointer later tested with `& 1`) is the concrete, well-scoped next step for continuing this
+thread.
