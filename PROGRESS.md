@@ -8576,3 +8576,25 @@ consistent with everything else examined tonight. Matching types 1-10 to their r
 (which one is XNU-owned RAM, which is SPTM's own code, etc.) is the natural follow-up, likely
 achievable by finding what frame types other already-read functions (the DART/NVMe checks,
 the retype callers from earlier sessions) actually pass as arguments.
+
+---
+
+## 2026-12-31 (Confirmed the real Apple name: "sptm_retype()" -- and found SPTM's public operation-dispatch table, which calls it via a hashed selector ID, not a plain name)
+
+Found the literal string `"%s: FTE %p should be held exclusive by sptm_retype()"` in TXM's
+cstring section, directly naming the function decompiled earlier (`FUN_fffffff02710a90c`) as
+Apple's real, public `sptm_retype()` — not a guessed or inferred name, a name Apple's own
+assertion message uses.
+
+Also traced two of its three callers to real data: both are entries in SPTM's own public
+**operation-dispatch table** inside `__DATA_CONST.__const` — each entry is 24 bytes: an 8-byte
+reserved/zero field, an 8-byte numeric selector (e.g. `0x124e6`, `0x124ff`, `0x12a53`,
+`0x12a82` — these read as hashed selector IDs, not plain indices, matching the same
+hash-based-dispatch pattern found earlier in Exclaves' Tightbeam IPC layer, not a coincidence
+given Apple's codegen conventions), and an 8-byte real function pointer. `sptm_retype` is the
+handler for one specific selector in this table — meaning it is a real, callable public SPTM
+operation (very likely exposed to TXM and/or XNU as a hypercall), not an internal-only helper.
+
+No selector-to-name lookup table found yet (same gap as Tightbeam's), so the other operations
+in this table can't be named yet without more tracing — a reasonable next step, but not
+completed tonight.
