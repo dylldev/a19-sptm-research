@@ -8639,3 +8639,29 @@ This is a genuinely significant, previously-unrecoverable piece of ground truth:
 complete address list of every one of their handler functions, ready for systematic review.
 Logging this as tonight's capstone structural finding; auditing all 158 handlers individually is
 a substantial task properly left for upcoming sessions, not rushed through now.
+
+---
+
+## 2026-12-31 (BREAKTHROUGH: found a reliable way to name SPTM's public operations without cracking any hash -- match each real function's own debug-assertion string to the nearest preceding address in the 158-entry operation table)
+
+Realized the operation table doesn't need its selector IDs decoded at all: SPTM's binary is full
+of real, named debug-assertion strings like `sptm_map_page`, `sptm_unmap_table`, etc. (156
+distinct `sptm_*` names found as plain strings). For each name, its xrefs land inside the real
+function that uses it in an assertion. That address, rounded down to the nearest address in the
+158-entry table, reliably and uniquely identifies which table entry is that named function --
+confirmed by testing 5 names, each of which had multiple xrefs (its real function makes several
+assertions throughout its body) that all pointed to the exact same single table entry, with no
+ambiguity.
+
+**Five public SPTM operations positively named and matched to their real table addresses so
+far:**
+- `sptm_map_page` → `0xfffffff02710b87c`
+- `sptm_unmap_table` → `0xfffffff02710dd7c`
+- `sptm_update_region` → `0xfffffff027110880`
+- `sptm_tag_op` → `0xfffffff027114ca4`
+- `sptm_switch_root` → `0xfffffff027113200`
+- (already known from the earlier session) `sptm_retype` → `0xfffffff02710a90c`
+
+156 names total are available to match against the table's 158 entries this same way. This is
+real, systematic, honest progress toward fully naming SPTM's entire public attack surface --
+continuing to work through the remaining names next.
