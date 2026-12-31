@@ -9579,3 +9579,26 @@ clean, thin tag wrapper (`sptm_tag_op` -> `FUN_fffffff027114cc8(...,0,0)`), and
 small step if this specific pair is revisited. This closes the "re-derive the retracted
 sptm_tag_op" item from earlier tonight's pending list with a clean, verified result instead of
 leaving it open.
+
+---
+
+## 2026-12-31 (The second table entry near sptm_tag_op is NOT untag -- it's a new, previously unidentified VNCR (nested-virtualization register) context-switch function. Logged honestly with its real name unconfirmed.)
+
+Decompiled the second candidate from the last entry (`0xfffffff027115518`, selector `0x127c1`)
+expecting it to be `sptm_tag_papt_multipage` or an untag counterpart. It is not: this is a
+distinct function managing ARM's VNCR (nested-virtualization context register) state --
+tracking two per-CPU physical addresses (`last_vncr_paddr` / `last_avncr_paddr`) with explicit
+"already set" double-write panics, writing real ARM system control registers, and then calling
+into the same root-page-table-switch routine already audited as `sptm_switch_root`
+(`FUN_fffffff027113df4`, called at the end). Its real public name is not confirmed by any
+assertion string found this session -- **not naming it as `sptm_switch_root_vncr` or anything
+else without a string to back it**, per the ground-truth rule; it's logged by what it
+demonstrably does, not a guessed name. Its selector (`0x127c1`) sits numerically close to
+`sptm_switch_root`'s own (`0x12640`), consistent with (not proof of) being declared near it in
+Apple's source.
+
+What was read shows the same pattern as every other SPTM function this session: explicit
+state-already-set guards before any register write, and a real, bounded call into already-
+audited root-switch logic. No flaw found. This adds one more concretely-characterized,
+previously-opaque SPTM operation to the session's running map, even though its exact name stays
+honestly unconfirmed.
