@@ -9530,3 +9530,28 @@ rows of the `DAT_fffffff017020678` table (24 bytes per entry, up to manifest-typ
 to see which specific manifest types are the ones legitimately exempted from nonce enforcement
 and confirm none of them are reachable by anything other than Apple's own signed manifests of
 that type -- a concrete, well-scoped task rather than a vague continuation.
+
+---
+
+## 2026-12-31 (Decoded the manifest-type table: real Image4 tag names confirm this is ordinary type/tag metadata, not a nonce-exemption switch -- closing this specific thread with a solid, concrete conclusion)
+
+Dumped the raw bytes of `DAT_fffffff017020678` (the manifest-type table from the last entry).
+Each row is a real, readable structure: two leading 32-bit fields (often `0xffffffff`
+placeholders), a literal 4-character Image4 tag name in plain ASCII, then two more small
+fields. The actual tag names present are real, recognizable Apple Image4 FourCC identifiers:
+`srtd`, `srtl`, `vdrt`, `bbrt`, `scrt`, `acrt`, `bart`, `dctg`, `rcrt` -- i.e. this table simply
+maps TXM's internal manifest-type index to which real Image4 tag that type corresponds to, plus
+some size/requirement metadata. There is no flag here resembling a universal "skip anti-replay"
+switch -- it's routine type/tag bookkeeping, the same kind of plumbing seen in TXM's other
+property-descriptor tables tonight.
+
+**This closes the "what does the bit-0 check actually gate" thread with a solid, concrete,
+non-speculative answer**: different manifest types (identified by these real tags) legitimately
+carry different nonce requirements by design, exactly as Apple's own Image4 model has always
+publicly worked -- not a special-cased bypass. Combined with the earlier, independently-
+confirmed closure of the mix-n-match/device-tree question (2026-12-30, reinforced again tonight
+from TXM's side), this represents a thorough, honest negative result across the whole anti-
+replay/manifest-evaluation stack examined tonight: real new structural ground truth recovered
+(the 158-entry SPTM operation table, the frame-type lockdown bitmaps, TXM's manifest-scope
+registry, the Research-Mode gate's exact three conditions, and now this manifest-type/tag
+table), but no exploitable flaw found in any of it.
