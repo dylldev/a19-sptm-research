@@ -8598,3 +8598,18 @@ operation (very likely exposed to TXM and/or XNU as a hypercall), not an interna
 No selector-to-name lookup table found yet (same gap as Tightbeam's), so the other operations
 in this table can't be named yet without more tracing — a reasonable next step, but not
 completed tonight.
+
+---
+
+## 2026-12-31 (Tried to reverse the operation-table selector hash using the one known name/ID pair; no standard hash algorithm matches -- an honest, documented dead end, closing this sub-thread)
+
+Had one genuine known pair to test against: the string name `sptm_retype` and its table
+selector `0x124e6`. Tried FNV-1, FNV-1a, djb2, sdbm and CRC32, against several name variants
+(with/without `sptm_` prefix, with trailing `()`, upper/lowercase, null-terminated), truncated
+to 16, 17 and 32 bits. **None matched.** Apple is almost certainly using a custom or
+differently-parameterized hash (or the selector encodes something other than a name hash
+entirely, such as a compile-time-assigned enum value unrelated to the string). Without the
+actual hashing code or a second known pair to narrow the search, guessing further would just be
+noise — closing this specific selector-identification sub-thread as a documented dead end,
+same as the earlier Tightbeam selector attempt. Not retrying this without a genuinely new lead
+(e.g., finding the hash function's own code via its use on another known string elsewhere).
