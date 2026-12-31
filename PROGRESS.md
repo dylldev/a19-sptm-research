@@ -7237,3 +7237,30 @@ checks) and determine whether they run at *every* configuration attempt (meaning
 cannot do this even with kernel write) or only at one-time DART bootstrap (meaning a later,
 post-boot reconfiguration attempt by compromised kernel code might not be re-validated the same
 way).
+
+---
+
+## 2026-12-30 (decompiled the real sptm_t8110dart_map function — confirms DART mapping is rigorously re-validated on every call, not just at boot; the bypass-mode-toggle question narrows further but stays open)
+
+Decompiled `sptm_t8110dart_map` itself (`FUN_fffffff0270e7ca8`), the actual per-operation DMA
+mapping function XNU's restricted dispatch table would call at runtime (not a one-time
+bootstrap routine). On every single call it: validates the DART instance ID, checks a
+per-SID "translation enabled" flag before allowing anything, checks for an in-progress/already-
+mapped guard (panics with "already in use"-style code if set), validates the target address is
+page-aligned and within the DART's declared address range, checks the requested size against
+the hardware page-table scratch-size limit, and walks frame types through the same PAPT-based
+frame-type lookup table this project has seen used everywhere else in SPTM. This is real,
+per-call enforcement, not a boot-only check that a later, compromised call could skip — fitting
+this project's now-consistent pattern of every specific mechanism actually inspected turning out
+rigorously built.
+
+This function is about mapping memory *into* an already-configured, translating SID — it is not
+the function that would configure a SID into *bypass* mode in the first place (full
+untranslated physical access). That's a different, SID-level configuration operation this
+project hasn't located yet. Narrowing the open question precisely: find whichever function
+writes a SID's bypass-mode bit, and check (a) whether XNU's restricted dispatch table even
+exposes that capability at all, and (b) if it does, whether it re-validates on every call the
+same way `sptm_t8110dart_map` does. Given everything found about domain-restricted dispatch
+tables elsewhere in this project, there's a real chance XNU's table simply doesn't include a
+bypass-configuration entry at all — which would close this without even needing to check
+re-validation — but that hasn't been directly confirmed yet.
