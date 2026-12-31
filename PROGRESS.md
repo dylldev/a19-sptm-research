@@ -5974,3 +5974,30 @@ Next: look for Image4's actual nonce-handling implementation (the real code behi
 `com.apple.private.img4.nonce.*` entitlement checks), since that's a genuinely live, security-
 critical surface still unreviewed, and nonce/anti-replay logic is one of the more common places
 for this exact class of bug.
+
+---
+
+## 2026-12-30 (TXM: found the REAL (live) nonce-digest-set implementation, distinct from the dead _txm_runtime_set_nonce stub — correctly guarded, no bug)
+
+Found the actual, live function TXM uses to store a nonce digest by type
+(`FUN_fffffff01706f790`) — separate from the dead `_txm_runtime_set_nonce` export confirmed
+pruned earlier today. This is Image4's real nonce-storage path.
+
+Checks present, in order: nonce type index bounds-checked to at most 16 (panics otherwise);
+digest length bounds-checked to at most 48 bytes (panics otherwise, matching the "nonce digest
+too large for TXM" string); and — the important one — a genuine **write-once guard**: before
+storing anything, it checks whether this nonce type's slot already has a nonzero recorded
+length, and panics ("attempted to set nonce digest again") rather than allowing a second write.
+Once a nonce digest is set for a given type in this boot session, it cannot be overwritten or
+reset. That's exactly the property anti-replay nonce handling needs — if this guard could be
+bypassed, an attacker might be able to reset and resubmit a nonce to replay an old, already-used
+manifest. As checked, no bug found; the type-index and length bounds are both enforced before
+the slot is touched, and the slot itself (64 bytes, 8-byte header + up to 48 bytes of data) is
+sized correctly for the maximum digest length allowed in.
+
+This is a genuinely new, concrete, positive security finding (not just "no bug found" by
+elimination) — the write-once nonce guard is a real anti-replay control, independently found and
+confirmed correct. Next: find the "roll" (fresh nonce generation) and read-back/comparison side
+of this same per-type nonce table, since that's where an attacker would need either a stale
+previous value or predictable new value to actually exploit a replay, even with the write-once
+guard intact.
