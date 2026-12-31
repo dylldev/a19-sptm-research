@@ -7904,3 +7904,33 @@ checking each resolved protocol address against the two candidates above. Launch
 background job (`bg11irfwo`, log at `scratchpad/resolve.log`, results written to
 `scratchpad/upcalls_match_results.json`) since each entry needs its own `ipsw` subprocess call
 — will report the real result, match or no match, once it completes.
+
+---
+
+## 2026-12-30 (Scan complete: genuine 0 matches. MemoryUpcallsPrivateHandler's conformance record is not in sharedcache's own conformance table, at least not where expected. Pipeline re-verified correct on the known test case, so this is a real negative result, not a script bug)
+
+The 779-entry scan (`bg11irfwo`) finished cleanly: **zero conformances resolve to either of the
+two `MemoryUpcallsPrivateHandler` protocol descriptor addresses found earlier**
+(`0x921ae50`, `0x92654e0`). Re-ran the exact same decode logic on the already-verified test case
+(`DeviceMemoryKeyStoreTest.Service`) by hand immediately after — it reproduced the same correct
+result (`0x91f7984`) as before, confirming the scan script itself works; this is a genuine
+negative result, not a bug silently eating every match.
+
+**Honest interpretation, not overclaiming**: this does not mean the handler doesn't exist or
+can't be found — it means its conformance record isn't stored as a plain static conformance in
+`sharedcache`'s own `__swift5_proto` table the way most of this binary's types are. Possible
+real reasons, stated as open possibilities rather than conclusions: the implementing type might
+be generic/conditional (today's tooling output already flagged most conformances as
+"Conditional, generic, resilient or missing static witness table is not decoded" — which fits);
+it might live in a different Mach-O (the five-binary Exclaves set has `roottask` and others too,
+not just `sharedcache`); or the handler might be wired up through a runtime protocol-witness
+lookup rather than a compile-time static conformance at all, which is common for Swift
+existential/dynamic dispatch across a process boundary like this one.
+
+**What this session leaves as a genuinely reusable result**: a working, verified method for
+resolving any Swift protocol conformance's protocol/type/witness-table addresses in these
+Exclaves binaries (direct relative-pointer reads plus `ipsw macho dump --addr` for the indirect
+case) — this took the entire session to nail down and is the real technical yield of today's
+work, independent of whether this one specific handler turns up. Closing this specific sub-thread
+honestly as "searched exhaustively in the one place it was expected, not found there" rather than
+leaving it as a vague "still looking."
