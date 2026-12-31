@@ -9505,3 +9505,28 @@ receives a raw manifest from whoever calls TXM, so tracing its parameters carefu
 particular, whatever gets copied into the field at offset `+4` that becomes `lVar4`, the context
 pointer later tested with `& 1`) is the concrete, well-scoped next step for continuing this
 thread.
+
+---
+
+## 2026-12-31 (Resolved what the earlier "bit 0" check actually is: ordinary manifest-type-indexed context construction, not a simple flag -- retracting that framing and naming the real next step precisely)
+
+Traced one hop further up, into the big manifest-parsing entry point from the last entry.
+Found the real call site: `FUN_fffffff017073d50` is called with `&local_510`, a fresh,
+stack-built evaluation-context object -- not some externally-supplied flag value. That object
+is constructed by a short sequence keyed on the outer function's manifest-type selector
+(`param_2`): a lookup into a real data table at `DAT_fffffff017020678` (indexed
+`manifest_type * 0x18`) retrieves a 16-bit type code, which feeds `FUN_fffffff017073b74` (builds
+the context), then `FUN_fffffff017073c90` (fills it from parsed manifest data), then
+conditionally two more calls tied to a second table field at `+0x4` within that same 0x18-byte
+row.
+
+**Correcting the framing from two entries ago**: the "`param_2 & 1`" bit-0 check inside the
+anti-replay evaluator is testing a bit of this freshly-built context object's own pointer/fields
+-- not a simple externally-controllable flag as that entry's wording could be read to suggest.
+This is consistent with, not a new instance of, Apple's documented pattern (seen explicitly in
+several Apple WWDC/security docs) that different Image4 manifest *types* carry different
+anti-replay requirements by design. The real, precise, bounded next step is decoding the actual
+rows of the `DAT_fffffff017020678` table (24 bytes per entry, up to manifest-type index `0x1c`)
+to see which specific manifest types are the ones legitimately exempted from nonce enforcement
+and confirm none of them are reachable by anything other than Apple's own signed manifests of
+that type -- a concrete, well-scoped task rather than a vague continuation.
