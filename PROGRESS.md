@@ -5617,3 +5617,34 @@ instruction behind misleading pseudocode (after `SIGN_USER_POINTER`, `UNNEST_REG
 mechanism. This closes the most important of the three items flagged as open after today's
 breadth sweep. The remaining two — the six null-handler function IDs' true reachability, and
 `HIB_FINALIZE_NON_WIRED`'s write-primitive bounds — remain open for a future session.
+
+---
+
+## 2026-12-30 (CORRECTION: my earlier claim that the exception vector contained "confirmed real code" was wrong — it was my own unverified manual hex decoding, which I had explicitly committed to stop doing earlier today)
+
+Going back to try tracing the exception vector table's branch target more precisely, I asked
+`rea inspect-native-instruction` to decode the branch instruction at `0xfffffff0270bd44c` (part
+of what I earlier described as "a real `adrp/add/ldr/cbz` sequence... confirmed by reading raw
+instructions there"). The tool's answer: `status: "not-in-listing"` — Ghidra has never
+disassembled this address as an instruction at all, and explicitly notes "the memory may be
+uninitialized or contain valid instructions" (i.e., it doesn't know, because it was never
+analyzed as code there).
+
+This means my earlier description of that region was wrong: I had read the raw bytes and
+manually guessed ARM64 mnemonics from them myself, which is exactly the error mode I identified
+and explicitly committed to stop doing earlier today (after the `SIGN_USER_POINTER` episode,
+where an early manual-decode attempt was flagged as unreliable and abandoned in favor of the
+tool's own decoder). I did not apply that same discipline when I went back to look at the vector
+table — a direct inconsistency with my own stated methodology, worth calling out plainly rather
+than quietly correcting. Retracting the earlier claim that "real code exists" at that address:
+what can honestly be said is that raw bytes are present there, but whether they are genuine
+AArch64 instructions, and what they do, has not been confirmed by the actual decoder, and my
+unverified guess should not have been presented as confirmed.
+
+This also means the whole "exception vector" investigative thread for finding SPTM's real per-
+call dispatcher has made less real progress than it appeared to — effectively back to square one
+on that specific question. Given this has now cost two dead ends and one methodology lapse, I'm
+leaving it as an explicitly open, unresolved item for a future session (likely needing a tool
+that can force Ghidra to run auto-analysis over that specific region, which is not available
+through the current toolset) rather than continuing to spend more effort on manual tracing that
+has already proven unreliable once today.
