@@ -9062,3 +9062,39 @@ is where tonight's one real concrete finding (the 25-UUID developer-authorizatio
 came from, and it's a much smaller binary. Switching focus back to TXM to look for other
 similar policy-level findings there, rather than continuing to grind through SPTM's remaining
 ~108 unnamed operations one at a time with diminishing odds of finding anything SPTM-side.
+
+---
+
+## 2026-12-31 (MAJOR: found TXM's real nonce-domain / anti-replay subsystem for the first time -- this is the actual mechanism the project originally set out to find, distinct from both the UUID exemption and SPTM's frame-type tables)
+
+Pivoted back to TXM and searched broadly for the literal word "nonce" across all of TXM's
+strings (not just the earlier-found UUID/manifest strings). Found a rich, previously-untouched
+cluster of real strings: `"nonce slot prefix overflow"`, `"nonce magazine"`, `"nonce domain"`,
+`"cryptex1 boot nonce"`, `"cryptex1 boot nonce hash"`, `"not entitled to roll nonce: %d"`,
+`"panic: illegal nonce descriptor configuration"`, and three real Apple entitlement name
+strings: `com.apple.private.img4.nonce.pdi`, `com.apple.private.img4.nonce.cryptex`, and
+`com.apple.private.img4.nonce.ddi`. **This is almost certainly the actual anti-replay nonce
+subsystem this entire project has been searching for since the start** -- distinct from the
+25-UUID developer-authorization exemption (a different, smaller mechanism found earlier) and
+distinct from SPTM's frame-type transition tables.
+
+Traced `"nonce domain"`'s own references and found they come from **data, not code** -- two
+real configuration records in TXM's `__DATA_CONST` (one of this session's recurring
+discoveries: Apple stores configuration as plain structured data tables, not hardcoded logic,
+wherever possible). Found both records precisely:
+- Record 1 at `0xfffffff0170293c8` (raw fields so far: `0, 0x80, 0x400, 0, 0, 0`, then a
+  4-byte field at `+0x30` holding `0x3c4d` -- confirmed by direct byte search to be the real
+  file offset of the string `"nonce domain"` itself, i.e. a compact 32-bit string-table offset
+  rather than a full pointer).
+- Record 2 at `0xfffffff017029740` (raw fields: `6, 0xFFFFFFFFFFFFFFFF, 0, 4, 0, 0`, same
+  `0x3c4d` string-offset field).
+
+The two records have very different leading fields (`0,0x80,0x400` vs `6,-1,4`), which strongly
+suggests these are **two separate nonce-domain configuration entries** -- very plausibly
+corresponding to two of the three entitlement-gated domains found above (PDI, cryptex, DDI).
+**Not yet confirmed**: which entry is which domain, what the leading fields mean (possibly
+slot-count limits, a magazine size, and a domain-ID/flags value), and where the actual
+entitlement check (`"not entitled to roll nonce"`) lives in code. This is now the single most
+promising open thread of the whole project -- a real, previously-inaccessible configuration
+table for the actual anti-replay mechanism, found and precisely located for the first time.
+Continuing to map this table and find the authorization code that reads it next.
