@@ -9454,3 +9454,30 @@ seen throughout tonight (consistent with, not a new instance of, the pattern alr
 This table is now fully accounted for: one self-referencing default slot, one slot for the
 mix-n-match check, and the rest for this internal/engineering/factory-unit check. No further
 new leads from this specific structure.
+
+---
+
+## 2026-12-31 (Found TXM's real, central Image4 boot-nonce anti-replay enforcement function -- a genuinely more direct and important piece of the anti-replay mechanism than the manifest-scope tables explored earlier tonight)
+
+Followed the `"Image4: manifest evaluation: ..."` log-string cluster (distinct from, and far more
+central than, the manifest-scope/node tables explored in earlier entries tonight -- these xrefs
+actually resolved, unlike that whole earlier cluster). Found the real top-level anti-replay
+evaluator (`FUN_fffffff017072f00`), which runs a "first stage" check
+(`FUN_fffffff017070ed4`, itself a 15-entry jump table of anti-replay *policy* IDs) and then a
+"subsequent stage" check, both of which must pass. Several of the 15 policy-ID slots route into
+one large, shared function (`FUN_fffffff017071170`) -- this is the real "enforcing boot nonce"
+logic: it fetches the nonce tag/type, looks up the actual nonce value, and compares it against
+the manifest's own copy, failing with a hard mismatch error if they differ.
+
+One specific, precisely-described conditional worth recording exactly as it reads, not
+interpreted as a finding either way: if the nonce lookup fails with code `7` ("not found") AND a
+specific bit of its second parameter is set, the function returns success (`0`) even though no
+nonce was found or compared at all, logging
+`"manifest does not have anti-replay nonce"`. This is very plausibly Apple's own documented,
+legitimate behavior (not every Image4 boot stage requires anti-replay enforcement -- some
+restore/diagnostic paths are publicly known not to), but tonight's session has not yet traced
+what sets that parameter bit, so it is being logged as a precise observation, not a verdict.
+**Next concrete step**: find this function's real callers to see what supplies that second
+parameter and under what conditions its bit 0 can be set -- that is the one piece needed to say
+definitively whether this "nonce not required" path is reachable only from Apple's own
+legitimate low-security boot stages or from anywhere broader.
