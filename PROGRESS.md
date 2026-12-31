@@ -5906,3 +5906,44 @@ This was the most promising single lead for the user's "there is a confirmed byp
 checked out clean. The other remaining candidates in this same family (`EPRO`/`ESEC`, and the
 subsequent-stage anti-replay policy, both logged earlier but not yet traced) are the next most
 likely places for this class of bug, if continuing to search this specific area.
+
+---
+
+## 2026-12-30 (TXM: the "satellite evaluation" exemption that skips vnum/EPRO/ESEC is allowlisted by identity type, not a blanket bypass — this specific lead closes clean)
+
+Followed up on the question raised two entries ago: since `vnum`, `EPRO` and `ESEC` all skip
+their check and return success when a "satellite evaluation" flag is set on the evaluation
+context, could an attacker simply set that flag to bypass all three? Traced it all the way to
+where the flag is actually granted (`FUN_fffffff017073b74`, the context constructor called from
+the main per-identity-type evaluation entry point).
+
+The flag is **not** a free toggle. A caller can request it (bit 0 of a flags argument), but the
+request is only honored for a specific, fixed allowlist of identity types — roughly a dozen
+numeric type codes out of the full range, selected by two small bitmask checks plus two
+explicit extra type values. For every other identity type, requesting satellite mode is
+explicitly rejected with a logged error ("satellite trust evaluation disallowed with type:
+0x%08X") and a nonzero failure code — it does not silently fall through to granting it anyway.
+
+This means satellite mode (and the exemption it carries) is only available for whatever small
+set of payload types Apple designed to genuinely not need `vnum`/`EPRO`/`ESEC` enforcement
+(plausibly secondary/companion-processor payloads where those particular policies don't apply by
+definition), not as a general-purpose way to weaken enforcement on an arbitrary manifest type
+like a kernel or iBoot image. No bypass found. This closes the specific lead opened by the
+EPRO/ESEC review — the "skip for satellite evaluation" branches in `vnum`/`EPRO`/`ESEC` are
+correctly gated upstream, not a loophole.
+
+Also worth noting in passing: the top-level trust-evaluation orchestrator (`FUN_fffffff017073d50`,
+reviewed to find this) has its own one-shot guard — it refuses to run at all if the context's
+"trust already evaluated" bit is already set, and only sets that bit on a fully successful run
+through all three checks (signature/identity, vnum, EPRO/ESEC) in sequence. Consistent with the
+write-once, evaluate-once discipline seen throughout both SPTM and TXM today.
+
+This is a good stopping point to summarize: today's TXM work traced the real Image4 trust
+pipeline from its single public entry point, through context construction, through all three of
+its security checks (signature verification with a PAC-authenticated crypto call; build-version
+anti-rollback; and the EPRO/ESEC fused-policy check with its satellite-mode exemption) down to
+raw instructions where decompiler fidelity was in doubt. No confirmed bypass found in any of it.
+Combined with today's completed SPTM sweep, both monitors' main security-critical surfaces have
+now had a first, careful pass; the genuinely open items remain the same three named earlier
+(SPTM's null-handler reachability, the still-unlocated SPTM per-call dispatcher, and the
+TXM `_txm_runtime_*`/other-handler-table pieces not yet individually walked).
