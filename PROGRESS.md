@@ -7342,3 +7342,19 @@ once from Image4-verified device-tree data at boot, and continuously re-verified
 trusted shadow copy afterward), the SmartIO/DART thread is now closed as thoroughly as this
 project's methods allow: a real coprocessor, protected by a DART subsystem that is, on every
 axis actually checked today, solidly built. No exploitable gap found.
+
+---
+
+## 2026-12-30 (brief look at CPUTrace, a newer IOMMU-style subsystem not covered by the older academic paper — appears to be ordinary ARM CPU-tracing/profiling hardware with its own dedicated, rigorously type-checked frame category; nothing alarming found at a glance)
+
+Noticed `CPUTRACE` and `SHART` as IOMMU types on this chip that the older academic paper (iOS
+18.4-era) didn't enumerate — these are presumably newer or previously out-of-scope for that
+paper's target, not evidence of anything hidden. Looked briefly at CPUTrace specifically: it's
+ARM-style CPU hardware tracing/profiling (carveout memory, per-cluster trace streams, VA frame
+locking, strict overflow-checked reference counting). It has a dedicated frame type,
+`XNU_CPUTRACE_PA_BUFFER`, that XNU is permitted to use for its own trace buffer — but this
+shows up only as one recognized, explicitly-named, type-checked value in SPTM's generic frame-
+type validation (the same enumeration-and-validation pattern used everywhere else in this
+binary), not as a loosely-typed or unchecked path. This reads as ordinary, legitimate hardware
+tracing support, not a security gap — logged for completeness since it's new ground this
+project hadn't looked at, but not pursued further without a specific reason to suspect it.
