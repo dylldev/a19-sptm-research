@@ -5305,3 +5305,23 @@ review. Confirmed a genuine double-allocation guard (the target slot must read a
 before being claimed, panicking otherwise), a type-class consistency check on the owning FTE's
 type-specific data, and the standard refcount-release discipline. No bug found. Moving to its
 counterpart `SURT_FREE` next.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SURT_FREE: confirms a genuine all-or-nothing rollback discipline on partial failure, plus the same TOCTOU re-check pattern seen in NEST_REGION; no bug)
+
+Confirmed `SURT_FREE`'s real handler (`FUN_fffffff02710e4b4`, a thin wrapper) and its shared core
+(`FUN_fffffff02710e4c0`) via the dispatch-table-triple method. Each page-table entry being
+released is re-checked to still hold its expected value before being touched — the same
+time-of-check-to-time-of-use guard already confirmed in `NEST_REGION` earlier today — and, if a
+later entry in a batch fails this check partway through, the function explicitly walks back and
+undoes the bit changes already applied to the earlier entries in that batch before returning an
+error, rather than leaving the batch half-modified. No bug found.
+
+This completes review of today's 25th individually-audited SPTM function ID. Continuing the
+sweep of the remaining operations: `UPDATE_DISJOINT, UNMAP_REGION, UNMAP_DISJOINT,
+UPDATE_DISJOINT_MULTIPAGE, GUEST_STAGE1_TLBOP, GUEST_STAGE2_TLBOP, HIB_VERIFY_HASH_NON_WIRED,
+HIB_FINALIZE_NON_WIRED, SPTM_TAG_PAPT_MULTIPAGE, SPTM_UNTAG_PAPT_MULTIPAGE, SET_SHARED_REGION
+(pre-session), CONDEMN_LEAF_TABLE, UNCONDEMN_LEAF_TABLE, SPTM_SERIAL_PUTC, SPTM_SERIAL_DISABLE,
+OUTPUT_AREA`, and still locating the real top-level per-call dispatcher to resolve the
+`IOFILTER_PROTECTED_WRITE`/`GUEST_EXIT` null-handler reachability question.
