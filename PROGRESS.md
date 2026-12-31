@@ -5226,3 +5226,22 @@ permission-mask tables seen in RETYPE and NEST_REGION, a requirement that the ta
 for a freshly-allocated child table, every slot across its whole slab) read as completely empty
 before the new table is installed, and the standard correctly-ordered refcount-release sequence
 afterward. No bug found. Continuing the sweep.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UPDATE_REGION and its shared core routine FUN_fffffff027110990, used by both UPDATE_REGION and SLIDE_REGION; confirms real, correctly-guarded shared permission-update logic; no bug)
+
+Confirmed `UPDATE_REGION`'s real handler (`FUN_fffffff027111188`) via the dispatch-table-triple
+method. It is a thin wrapper: rejects an all-zero permission-flags argument, then delegates
+directly to `FUN_fffffff027110990` — the same core per-entry permission-update routine already
+seen being called from `SLIDE_REGION` earlier today. Since this routine is now confirmed shared
+across at least two different SPTM operations, reviewed it directly: it rejects null preflight/
+finalize callback-function pointers outright (defense against being called incorrectly even
+internally), validates the entry count and both physical-address arguments for range and
+alignment before touching anything, enforces the same "FNXS" permission-consistency invariant
+seen in RETYPE, and only issues TLB-invalidation barriers when an actual permission change
+happened across the whole batch (tracked via an aggregated flags variable), choosing a weaker or
+stronger barrier depending on whether every entry changed cleanly or not. This is a well-factored,
+correctly-guarded shared primitive. No bug found in the ~2/3 of the function reviewed (the final
+third is cleanup/refcount release, following the same pattern as every other operation reviewed
+today).
