@@ -5270,3 +5270,26 @@ consistency before reading type-specific data, and checks the requested entry co
 table's stride using an XOR-against-a-bitmask pattern that catches overflow past the table's
 bounds rather than a plain arithmetic bounds check — consistent with the careful validation style
 seen throughout today's review. No bug found. Continuing the sweep.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_CPU_ID: another naming-vs-behavior mismatch — real handler is a boot-time physical-aperture range registration/splitting routine, not a CPU identifier accessor; no bug)
+
+Confirmed `CPU_ID`'s real handler (`FUN_fffffff0270ce914`) via the dispatch-table-triple method.
+Despite the name, this does not return or validate a CPU identifier at all. It is gated by a
+specific boot-stage bit that must still be unset (panics with "Unexpected bootstrap stages
+reached" otherwise) — a one-time, boot-only operation. Its real job: given a physical address
+range, find which existing "PAPT range" entry (the physical-aperture window table referenced by
+this project's `SPTM_TAG_PAPT_MULTIPAGE`/`SPTM_UNTAG_PAPT_MULTIPAGE` function IDs, not yet
+individually reviewed) covers it, then split that entry into up to three pieces (before/claimed/
+after) to carve out the requested sub-range for a newly-bootstrapping CPU's own physical-aperture
+window — with real overflow-safe address-range-end arithmetic (explicit carry-flag check via
+`CARRY8`, not a plain addition+compare), alignment validation, and a hard cap on the total number
+of PAPT range entries (50), panicking with "exhausted" if hit.
+
+This adds to today's growing list of CPU/boot-adjacent function IDs whose names describe a
+narrower runtime concept than what they actually do: `SWITCH_ROOT` (CPU impl-register caching,
+not a TTBR switch), `REGISTER_EXC_RETURN` (a CPU-ID consistency lookup, not exception-return
+registration), and now `CPU_ID` (physical-aperture range bootstrap, not an ID accessor). No bug
+found; flagging this as a recurring naming pattern worth keeping in mind for the remaining
+unreviewed function IDs, rather than assuming any name describes its real implementation.
