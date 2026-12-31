@@ -7194,3 +7194,46 @@ Had a subagent read both sources in full. Key facts, worth recording precisely:
 user's exact chip/build) directly for "SmartIO"/"silentIO" by name, to see whether the same
 coprocessor exists on T8150/A19 and whether SPTM genuinely has no dispatch entries for it here
 too — verified independently rather than taken on the other researcher's word.
+
+---
+
+## 2026-12-30 (verified SmartIO claim against our own SPTM binary — confirmed AppleSmartIO2 exists on this exact production iOS 27.2 build, but SPTM's real DMA protection boundary is far more thorough than the external claim's framing suggested, reframing where the actual open question is)
+
+Checked both halves of the SmartIO claim directly against this project's own binaries for this
+user's exact device and build:
+
+- **Confirmed independently**: `AppleSmartIO2.kext` and its DMA controller
+  (`AppleSmartIODMAController`, `AppleSmartIODMA`, `AppleSmartIOControl::_getDARTMapping`) exist
+  in **both** the research and the production **release** kernelcache for this exact iOS 27.2
+  build (24B119) — not research-only, a real driver on this retail phone. This part of the
+  external claim checks out solidly.
+- **The "0 SPTM dispatch entries" framing needs correcting, based on what's actually in our
+  SPTM binary**: SPTM has no dispatch entries *named* "SmartIO" because SPTM's command-dispatch
+  system (the one this project mapped in detail earlier today — `dispatch_cmd_handler` and the
+  cross-domain state machine) isn't how SPTM protects DMA-capable peripherals at all. Instead,
+  SPTM contains an extremely thorough, dedicated DART/IOMMU enforcement subsystem (hundreds of
+  named checks: SID bounds, bypass-mode validation, locked-register-write detection,
+  configuration-consistency verification against hardware state, dedicated **restricted**
+  dispatch tables specifically for XNU's DART access, separate from SK's). Any DMA-capable
+  peripheral, SmartIO included, that goes through DART (which `_getDARTMapping` confirms SmartIO
+  does) is protected at *that* layer, not by a per-peripheral SPTM command gate. So "0 dispatch
+  entries for SmartIO" is true and uninteresting by itself — the real, still-unanswered
+  question is narrower and sharper: **can XNU's restricted DART dispatch table be used to
+  configure SmartIO's specific SID into bypass mode (full untranslated physical memory access)
+  despite the SID-validation checks that exist for exactly that**, or is SmartIO's SID
+  configuration itself locked down (several of the panic strings found suggest hardware lock
+  bits exist and are checked: "Attempt to modify locked reg", "DART instance %u: DART not
+  locked").
+- **Correcting the record rather than taking the external source's framing at face value** is
+  itself a real finding: this looked, on the surface, like the single most promising external
+  lead this project has had, and after checking it against the real binary it's more nuanced
+  than "no protection exists" — there is substantial protection, and the actual open question
+  is now precisely scoped (one SID's bypass-mode eligibility) rather than a vague "SmartIO has
+  no protection."
+
+**Next step if this is picked up again**: find and decompile the actual SID-bypass-mode
+validation logic (the checks behind "Invalid SID (%u) configured as bypass" and the lock-state
+checks) and determine whether they run at *every* configuration attempt (meaning XNU genuinely
+cannot do this even with kernel write) or only at one-time DART bootstrap (meaning a later,
+post-boot reconfiguration attempt by compromised kernel code might not be re-validated the same
+way).
