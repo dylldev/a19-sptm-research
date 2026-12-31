@@ -6749,3 +6749,29 @@ normal boot finalization, not orphaned code), but the specific claim that this c
 the "research configuration" value specifically is walked back as unconfirmed — it would take
 tracing that whole boot-info structure's layout to say what offset `0x68` really holds, which
 hasn't been done. Noting this now rather than letting an unverified specific detail stand.
+
+---
+
+## 2026-12-30 (CORRECTION: TXM panics take direct string-literal arguments, not numeric message IDs — the two unreferenced thread-stack panic strings are most likely dead leftover strings, like the dead _txm_runtime_* exports found earlier today)
+
+Caught a mistake in an earlier entry today: I stated TXM's panic mechanism uses numeric
+message-ID lookups "like SPTM's own panic function," as the reason the "already in use" /
+"cannot be resumed" thread-stack panic strings have no code cross-reference. That's wrong, and
+my own earlier work in this same session already showed the opposite — the top-level thread
+"entry" function calls its panic helper with a direct string literal
+(`"TXM [Panic]: provided stack is not page-aligned"`), not a numeric code. So TXM's panic
+convention is the ordinary direct-string one, not an indexed-ID scheme, and that explanation for
+the missing cross-reference doesn't hold up.
+
+Given Ghidra's own cross-reference analysis (not just a manual raw-bytes search) independently
+confirms these two specific strings have zero references anywhere in the binary, the much more
+likely and mundane explanation — consistent with this exact build already containing a confirmed
+category of dead code (all 12 `_txm_runtime_*` exports, found earlier today, wired only to a
+panic trampoline and never actually called) — is that these two panic strings are themselves
+simply **leftover, unreferenced strings from an older or more complete version of this
+subsystem's error handling**, not evidence of some exotic reachability puzzle. Build toolchains
+routinely strip the code that would have referenced a removed branch while leaving the string
+constant behind in read-only data.
+
+Correcting this and closing the thread with that honest, ordinary explanation rather than the
+wrong "indexed panic ID" theory from earlier today.
