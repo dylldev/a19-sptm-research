@@ -7104,3 +7104,16 @@ Logging this as checked-and-inconclusive rather than silently dropping it: the t
 future session (they clearly build *something* related to SPTM's object layout, just not
 obviously the frame-type table itself from a keyword pass) if this specific question is picked
 up again.
+
+---
+
+## 2026-12-30 (checked iBoot for the Image4 environment-callback registration code — found only the generic, shared img4 library API, not the mix-and-match-specific slot; this thread stays open after a 6th attempt)
+
+Checked iBoot for anything resembling the Image4 "environment enables mix-and-match" callback
+registration (the `+0x30` slot search that's been open across several sessions now). Found
+`image4_register_property_capture_callbacks` — a real function name, but it's the *generic*
+Image4 library API (the same shared library Apple links into both iBoot and the kernel/TXM
+side), not anything mix-and-match-specific. No new lead here; the actual slot-filling code is
+apparently in a part of the shared img4 library this project doesn't have isolated source or
+symbols for. Logging this as attempt #6, still open, rather than silently re-trying the same
+dead end in a future session without a note that it was already checked here.
