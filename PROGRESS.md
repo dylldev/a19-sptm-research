@@ -7552,3 +7552,34 @@ there are clearly many (seen partially in the earlier string grep) — looking s
 any capability or permission check that's missing, not just asserted. This binary is small
 enough to fully map in reasonable time, unlike `roottask` (29,631 functions) or `sharedcache`
 (21.9MB, still being opened as of this entry).
+
+---
+
+## 2026-12-30 (found the real syscall boundary in pmm_exclave: CallSupervisor(3), with type-based rights computed by PMM's own trusted code before the call -- no flaw spotted on this one path, but the full type table isn't audited yet)
+
+Traced `client_mint_object` (the function that creates a new, rights-narrowed capability for a
+client — the single most security-critical kind of operation in any capability-based system)
+down to its real implementation (`FUN_07ffe26c`). Found:
+
+- The actual privileged boundary crossing is `CallSupervisor(3)` — a genuine SVC-style gate
+  into the real underlying kernel, confirming this is as deep as code on this side of the
+  boundary goes.
+- Before that call, the function computes an allowed-rights bitmask (`uVar9`/`uVar10`) from a
+  **type-indexed table** inside its own switch statement — not from anything the calling
+  client supplies directly. This is the right shape for this kind of code: rights are decided
+  by the trusted server (PMM), not trusted from the caller.
+- After the privileged call, there's an explicit bounds check (`uVar10 == 0 || (...)`) guarding
+  a data-structure write, and a memory-limit enforcement path that hard-panics if exceeded
+  (unless explicitly disabled via a named boot-arg,
+  `exclaves_xrt_runflags_global=disable_memory_limits` — a real boot-arg this project hadn't
+  seen before, logged for completeness; not evidence of anything, just a debug escape hatch
+  that would need to be explicitly set to matter).
+
+**Honest assessment**: nothing wrong jumped out in this one function on direct read. The
+type-to-rights switch has roughly a dozen cases, not individually re-derived from first
+principles here — a careful audit confirming each type gets the *correct* rights mask (not
+just *some* mask) is a real next step, but doing it properly needs cross-referencing against
+what capabilities of that type should legitimately carry, which requires more context on the
+PMM object-type enum than a single read gives. Recording this precisely as the boundary found
+and the next specific check, rather than either overclaiming safety or treating it as still
+fully open.
