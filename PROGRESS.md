@@ -9816,3 +9816,19 @@ Two more from tonight's running list of untouched `sptm_*` names:
   "update region" operations named earlier in the session. No flaw found in what was read, but
   this one is large and complex enough that it is not being marked as fully, exhaustively
   audited -- a reasonable candidate to revisit in more depth later if time allows, not urgent.
+
+---
+
+## 2026-12-31 (Audited sptm_unnest_region: confirmed proper shared-region-ID matching and bounds checking before any page is unmapped -- no flaw found)
+
+`sptm_unnest_region` (`FUN_fffffff0271128a8`) handles removing a "nested" shared mapping (the
+XNU concept used for the dyld shared cache, where many processes' page tables share one
+underlying region). Confirmed it explicitly checks that both page-table roots involved agree on
+the same shared-region ID before doing anything (`"Unexpected shared region ID"` panic if the ID
+is the sentinel value, and a hard panic if the two roots' IDs don't match each other), and that
+the address range being unnested is checked against that specific shared region's own
+registered base/size table before any page is touched. Unmapping itself follows the same
+barrier-protected TLB-invalidation sequence as every other SPTM mutation audited tonight. No
+flaw found -- this is exactly the kind of check that would prevent a process from unnesting
+(and thereby gaining unmediated access to) memory outside the shared region it was actually
+granted.
