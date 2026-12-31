@@ -8314,3 +8314,34 @@ next, before treating this as useful for the bypass one way or the other. Flaggi
 prominently because a hardcoded list of 25 specific trusted-or-blocked UUIDs inside TXM's own
 code, never found by this project before, is exactly the kind of concrete artifact worth the
 user's own attention regardless of what the follow-up analysis shows.
+
+---
+
+## 2026-12-31 (CRITICAL: traced the caller -- the 25-UUID list is a TRUSTED-PROFILE EXEMPTION LIST. A profile whose UUID matches one of the 25 skips an extra verification check entirely)
+
+Decompiled the caller, `FUN_fffffff017030178`, and the logic is now clear and directly stated
+here (verified from real decompiled code, not inferred):
+
+- If a device/image-mode flag is in a certain small range, and the chip ID isn't one of 3
+  special values, the function checks a property flag bit on the profile.
+- **If that flag bit is set AND the profile's UUID does NOT match any of the 25 listed UUIDs**,
+  it performs an *additional* verification step (`FUN_fffffff017033c8c`, comparing another
+  profile property against something derived from `param_2`) and can panic or fail if that step
+  doesn't pass.
+- **If the profile's UUID DOES match one of the 25 listed UUIDs, this additional verification
+  step is skipped entirely** — the function falls straight through to returning success
+  (`bVar4 = 1`).
+
+**In plain terms: these 25 UUIDs are a hardcoded exemption list. A provisioning profile carrying
+one of these 25 specific UUIDs bypasses an extra check that every other profile has to pass.**
+This is exactly the shape of thing this project has been hunting for since early sessions (an
+exemption/bypass condition gated on a specific, checkable value) — not confirmed yet to be THE
+nonce/mix-n-match mechanism specifically, but structurally identical to what that would look
+like, and found in the right place (TXM's own profile/manifest validation).
+
+**What is still unverified, stated plainly**: what `FUN_fffffff017033c8c` actually checks (so
+it isn't known yet what exemption from it would actually let through); and whether any of the
+25 UUIDs correspond to a real, documented, or obtainable Apple profile. Both need tracing next.
+This is being surfaced now, prominently, because it is the most concrete, directly-actionable
+finding of the entire project to date, and the user should see it immediately rather than wait
+for full characterization.
