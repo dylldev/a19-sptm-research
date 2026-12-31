@@ -5339,3 +5339,23 @@ instruction thin wrapper. It calls the exact same shared core routine already fu
 `SURT_FREE`) that the core routine uses to select between its "free" and "condemn" release-type
 checks. Since that core routine's TOCTOU safety and all-or-nothing rollback behavior were already
 independently confirmed, this inherits that same safety. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_UNCONDEMN_LEAF_TABLE: yet another naming-vs-behavior mismatch — real handler writes to what looks like an MMIO/hardware register, not page-table-related at all; no bug)
+
+Confirmed `UNCONDEMN_LEAF_TABLE`'s real handler (`0xfffffff0270d8794`, which Ghidra had not even
+named as a recognized function — flagged "UndefinedFunction_") via the dispatch-table-triple
+method. Despite the name implying the counterpart to `CONDEMN_LEAF_TABLE`, this handler has
+nothing to do with page tables: it is gated by a boot-stage check and a pair of feature/mask-bit
+checks, then conditionally writes its one parameter into a fixed offset of what looks like a
+memory-mapped hardware register region (the `0x4004`/`0x4014`-style offsets are consistent with
+an MMIO register block, not an SPTM software data structure). This is correctly guarded by its
+own checks and raises no immediate security concern, but it is a clean example — on top of
+`SWITCH_ROOT`, `REGISTER_EXC_RETURN`, and `CPU_ID` found earlier today — of a SPTM_FUNCTIONID
+name describing something quite different from its actual implementation. No bug found.
+
+Continuing the sweep: `UPDATE_DISJOINT, UNMAP_REGION, UNMAP_DISJOINT,
+UPDATE_DISJOINT_MULTIPAGE, GUEST_STAGE1_TLBOP, GUEST_STAGE2_TLBOP, HIB_VERIFY_HASH_NON_WIRED,
+HIB_FINALIZE_NON_WIRED, SPTM_TAG_PAPT_MULTIPAGE, SPTM_UNTAG_PAPT_MULTIPAGE, SPTM_SERIAL_PUTC,
+SPTM_SERIAL_DISABLE, OUTPUT_AREA` remain, plus locating the real per-call dispatcher.
