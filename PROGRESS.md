@@ -9411,3 +9411,32 @@ This closes out a complete, honest chain for tonight: from "mix-n-match-preventi
 (found, verified live) down to its device-tree source, and from there to the literal
 Research-Mode gate and its three real conditions -- genuine, concrete new ground truth, with the
 remaining real question (iBoot's own verification) explicitly named rather than assumed either way.
+
+---
+
+## 2026-12-31 (Bookkeeping correction: the "does iBoot verify the device tree" question from the last entry was already fully, independently resolved on 2026-12-30 -- consolidating rather than leaving a stale open item)
+
+Before continuing, checked PROGRESS.md's own history for this exact question and found it was
+already closed, with real evidence, the day before tonight's session: the 2026-12-30 entries
+"RESOLVED, with real evidence this time" and "FULLY RESOLVED" found that (1) `devicetree.img4`
+ships in the same Image4-signed firmware table as SPTM's and TXM's own images, confirmed from
+the real iBoot binary's strings, and (2) iBoot's own code (`FUN_000e376c`, the function behind
+the real panic string `"TBM Allow Mix N Match mismatch %d:%d"`) independently cross-checks the
+signed manifest's declared mix-n-match value against a real hardware fuse bit and **hard-panics
+the whole boot** on any mismatch, with a documented, legitimate Security-Research-Device
+carve-out (not a loophole) as the only way that check is skipped at all.
+
+So tonight's capstone finding (TXM itself doesn't re-verify `/chosen`'s research-mode
+properties) is correct and still real new ground truth -- it traces the mechanism one level
+further down than before, from TXM's side -- but the broader question of "is this device-tree
+data trustworthy at all" was already answered independently and conclusively the day before,
+not still open as the previous entry implied. Consolidating so a future session reads the real
+state accurately: **the full mix-n-match / research-mode chain is now confirmed end-to-end,
+twice over, from two different binaries (iBoot and TXM), with no bypass found at any layer.**
+This is a genuinely strong, thorough negative result for this specific mechanism; continuing to
+treat it as newly in need of iBoot analysis would be redundant.
+
+Picking the next concrete action: returning to the still-unresolved remainder of the
+`0x100-0x10f` TXM jump table (6+ entries not yet hand-decoded), since two of its resolved
+entries tonight (`mix-n-match-prevention-status`, `internal-use-only-unit`) were genuinely new
+and on-target, and the rest haven't been ruled out as similarly interesting.
