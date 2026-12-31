@@ -7041,3 +7041,43 @@ reference calculation if deeper analysis (disassembly, call graphs) is attempted
 before doing anything beyond string-level searches — look for a fixed vector-table/reset-stub
 convention at a known early offset in the image, or an exported LocalPolicy/debug symbol that
 states it directly, rather than reusing an address seen in unrelated older research.
+
+---
+
+## 2026-12-30 (FULLY RESOLVED: found and decompiled iBoot's own root-level mix-n-match enforcement — a hard panic comparing the Trusted Boot Manifest's declared value against a real hardware register bit, not a soft, skippable check)
+
+Pushed past the string-only evidence to get real code. Used `rea decompile ... --file-offset`
+style addressing with a deliberately untrue placeholder load address (entry_point 0x0) — this
+works safely for *relative* control flow and for any *absolute* 64-bit constants the compiler
+embedded directly in instructions (both decode correctly regardless of the chosen base; only
+page-relative/ADRP-style references would be wrong, and none of the mechanism below depends on
+those), so the logic traced here is real, not an artifact of guessing the base.
+
+Found the function behind `"TBM Allow Mix N Match mismatch %d:%d"` (`FUN_000e376c` at file
+offset `0xe376c`). It:
+1. First calls a gating function (`FUN_000e36a0`) that checks several other hardware/config
+   reads to decide whether mix-n-match enforcement even applies to this boot; if not applicable,
+   it returns cleanly with no further check (this looks like the legitimate "Security Research
+   Device" carve-out Apple documents publicly, not a loophole — a research-fused unit is allowed
+   to behave differently by design).
+2. If it does apply: reads the **Trusted Boot Manifest's** declared mix-n-match value (via a
+   generic manifest-property-lookup call, which hard-panics on its own if the entry is simply
+   missing — "ASSERT_...llx...d" — so an absent entry is not a silent pass).
+3. Reads the **real hardware answer** via `FUN_000446f4`, which does nothing but
+   `return someRegister >> 3 & 1` — a single-bit read of a fixed absolute hardware/fuse-mapped
+   address embedded directly in the instruction stream (confirmed as a real absolute address,
+   not a relative one dependent on the placeholder base).
+4. Compares the manifest's declared value against the **inverse** of that hardware bit
+   (`manifest_value == (hw_bit ^ 1)`). If they don't match, **iBoot hard-panics right there,
+   halting boot**, printing the exact "TBM Allow Mix N Match mismatch %d:%d" message. There is
+   no code path that logs and continues on a mismatch.
+
+**This settles the whole mix-n-match thread conclusively, not just by analogy this time**:
+before TXM or SPTM ever run, iBoot independently cross-checks the manifest's claim about
+mix-and-match against the device's actual hardware state, and halts the boot outright if they
+disagree. Combined with today's earlier finding that the device tree itself travels through the
+same Image4-verified path as SPTM's and TXM's own images, this closes out the mix-n-match
+question with three independent, mutually-reinforcing pieces of hard evidence rather than one
+assumption: Image4 signing on the device tree, a hard-panic manifest/hardware cross-check in
+iBoot, and TXM's own downstream handling (already reviewed earlier) being consistent with both.
+No bypass found here; this looks like a carefully, deliberately hardened mechanism.
