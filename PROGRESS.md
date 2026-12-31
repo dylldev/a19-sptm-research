@@ -9865,3 +9865,35 @@ reconfiguring an IOMMU while another trusted component still has in-flight DMA t
 otherwise open a window for an unprotected access. No flaw found in what was read; this
 reinforces the session's overall picture of SPTM's DART-handling code being deliberately
 defensive.
+
+---
+
+## 2026-12-31 (MAJOR FINDING: SPTM genuinely implements ARM EL2 hypervisor/guest-VM support -- confirms and properly names the "unknown VNCR function" flagged earlier tonight as sptm_guest_dispatch, plus found sptm_guest_exit)
+
+Found a real, previously entirely unknown-to-this-project subsystem: SPTM contains working ARM
+EL2 (hypervisor-level) virtualization support -- real `VTTBR_EL2` (stage-2 translation table
+base), `HCR_EL2` (hypervisor configuration), and VMID (virtual machine ID) handling, not just
+infrastructure that looks hypervisor-adjacent.
+
+**Correction, with real proof this time**: the function flagged several entries ago as "a new,
+previously unidentified VNCR context-switch function... not naming it... without a string to
+back it" (`FUN_fffffff027115518`) is now confirmed, by a direct assertion-string xref, to be
+**`sptm_guest_dispatch`**. The earlier caution not to guess its name was the right call --
+now there's real evidence instead of a guess.
+
+Also found **`sptm_guest_exit`** (`FUN_fffffff027114108`): tears down a guest VM's stage-2
+context. Confirmed real, meaningful checks: it verifies the VMID encoded in the live
+`VTTBR_EL2` register actually matches the VMID recorded on the stage-2 root page-table entry
+being exited (`"stage2_root_pt_fte->type(%s), vmid(%u), current_vmid(%u)"` panic otherwise --
+you can't exit a guest context that doesn't match what's actually loaded), releases the VNCR
+state pair cleanly (matching `sptm_guest_dispatch`'s own setup), zeroes `VTTBR_EL2`, and sets
+the `HCR_EL2` trap-general-exceptions bit before returning to host/EL2-only operation.
+
+**Why this matters for the project**: this means SPTM is not just a page-table-protection
+monitor for a single flat address space -- it actually mediates real guest/host virtualization
+boundaries on this device, with its own VMID-based isolation. That's a new, structurally
+significant fact about what SPTM protects, not previously documented anywhere in this project.
+Not yet found: `sptm_guest_enter` (the mirror-image setup function) and `sptm_guest_va_to_ipa`/
+`sptm_guest_stage1_tlb_op` (guest address-translation helpers) -- named as the precise next
+targets, since this whole subsystem was only discovered in this entry and deserves a full,
+dedicated pass rather than a rushed read.
