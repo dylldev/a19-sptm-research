@@ -7761,3 +7761,16 @@ its mangled-name symbol, which does have a findable location) and then searching
 conformance table for any `protocol_target`'s *file-offset-local* bytes that, before chained-
 fixup decoding, still share recognizable structure with that location — a different, perhaps
 more tractable angle for next session.
+
+---
+
+## 2026-12-30 (CORRECTION: the "inconclusive chained-fixup decode" entry was wrong about the cause -- the read-bytes call was cut off by my own 150s timeout on a 21.9MB file, not a bad address)
+
+Caught my own mistake: re-checked the raw error from the read-bytes call in the previous entry
+and it was `"cancelled"` — my own CLI timeout firing before Ghidra finished re-analyzing the
+21.9MB `sharedcache` file (every CLI call re-imports from scratch, confirmed earlier today;
+this file specifically needs the longer `REA_GHIDRA_STARTUP_TIMEOUT_MS=900000` /
+`GHIDRA_HEADLESS_MAXMEM=4G` settings noted earlier). The previous entry wrongly concluded "the
+decode must be wrong" when the real cause was simply running out of time — an unforced error on
+my part. Re-running the exact same read now with the correct settings to get the real answer
+before drawing any conclusion about the chained-fixup math.
