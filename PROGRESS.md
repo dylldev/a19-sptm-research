@@ -9897,3 +9897,27 @@ Not yet found: `sptm_guest_enter` (the mirror-image setup function) and `sptm_gu
 `sptm_guest_stage1_tlb_op` (guest address-translation helpers) -- named as the precise next
 targets, since this whole subsystem was only discovered in this entry and deserves a full,
 dedicated pass rather than a rushed read.
+
+---
+
+## 2026-12-31 (Found sptm_guest_enter: the real guest-VM entry function, and it masks the caller-supplied HCR_EL2 hypervisor-config value before using it -- a genuine, correctly-shaped security control, not a rubber-stamp)
+
+Found `sptm_guest_enter` (`FUN_fffffff027113df4`) -- and it turns out to be the *same* function
+`sptm_guest_dispatch` calls at the end of its own logic (confirmed: the call signature and
+argument layout match exactly), meaning guest-VM entry is built directly on top of SPTM's
+ordinary root-page-table-switch mechanism, with virtualization-specific setup layered on top.
+That's a coherent, sensible architecture, not two separate parallel code paths that could drift
+apart.
+
+**The one new, concretely security-relevant detail here**: before writing the caller-supplied
+value into the real ARM `HCR_EL2` (Hypervisor Configuration Register -- this register controls
+which operations trap from the guest to the hypervisor, among other things), SPTM does not use
+it as-is. It masks it (`param_2 & 0xfeffbffb77fffffe`) to clear specific bits the caller is not
+allowed to control, then forces a fixed set of bits on regardless of what was requested
+(`| 0x400480000001`). It does the equivalent for `VTCR_EL2` (stage-2 translation control) and
+sets `HACR_EL2` from a fixed internal pattern, not a caller value at all. This is exactly the
+shape of control a correctly-built hypervisor needs: a guest (or whatever is dispatching guest
+entry) cannot simply ask for any `HCR_EL2` configuration it likes -- certain trap-enabling bits
+are pinned on no matter what's requested. Confirmed present and shaped correctly; not
+independently verified bit-by-bit against ARM's full `HCR_EL2` field layout, which would be the
+natural deeper follow-up if this specific control becomes a priority later.
