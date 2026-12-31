@@ -8820,3 +8820,29 @@ tighter heuristic (likely: confirm candidate functions don't contain any *other*
 assertion string before accepting a match) before being trusted in densely-packed regions like
 this one. Not fixing that refinement tonight; flagging it as a known limitation for next
 session instead.
+
+---
+
+## 2026-12-31 (3 more solid matches; found another wide-gap ambiguous region, honestly excluded again. Running total ~52 of 158)
+
+Solid new matches (each a single clean xref landing on its own distinct table entry, not shared
+with any other name):
+- `sptm_hib_finalize_sk` → `0xfffffff0270d7f58`
+- `sptm_batch_sign_user_pointer` → `0xfffffff027114948`
+- `sptm_allow_vm_isa_internal_guests` → `0xfffffff0270ced50`
+
+**Another ambiguous region found and excluded, same honesty standard as the cputrace entry**:
+`sptm_find_io_filter_entry`, `sptm_compute_io_ranges`, and `sptm_broadcast_tlbi` all collapse
+onto the same table address (`0xfffffff0270f09f8`) despite their xrefs spanning a very wide
+range (over 0x16000 bytes) — this is the same "wide gap between real table entries, with
+several unrelated internal helper functions living in between" pattern as the cputrace cluster,
+not a genuine shared handler. Not adding these three. Also discarding
+`sptm_hib_hash_hibseg_page`, which landed on an address already claimed by a discarded
+cputrace name, for the same reason.
+
+Running reliable total: roughly **52 of 158 (33%)**. The matching method is working well in
+densely-labeled regions (DART, UAT, region/tag ops) where table entries are closely spaced, and
+unreliable in sparser regions (cputrace, IO-filter, some hibernation functions) where large
+gaps between registered table entries let unrelated code get misattributed — this is now a
+clearly understood, documented limitation rather than a mystery, and the honest thing is to
+leave those regions unnamed rather than guess.
