@@ -8015,3 +8015,19 @@ functions against known PMM/memory-management code — a bigger task than fits c
 more attempt tonight. Logging as a well-documented stopping point, not a vague "still looking."
 Moving on to other open threads: the pmm_exclave object-type/rights-table audit (196 strings
 retrieved earlier, not yet fully reviewed) and the long-standing mix-n-match/bootcode threads.
+
+---
+
+## 2026-12-30 (pmm_exclave's real object-type set, fully grounded from the binary's own strings: small and well-defined, no invented values)
+
+Pulled every `L4_Type_*` and `L4_Cap_Mint_*` name actually present in `pmm_exclave`'s strings
+(not guessed from general L4-microkernel knowledge): the capability/object types this server
+deals with are `L4_Type_Untyped`, `L4_Type_Arm64_FrameLevel0`, `L4_Type_Arm64_FrameLevel1`,
+`L4_Type_Arm64_FrameLevel2` (memory frames at the three ARM64 page-table levels), plus mint
+operations for `Ep` (endpoint), `Ec` (execution context/thread) and `Notify` (notification)
+capabilities (the last two seen in earlier badge-related strings this session). This is a
+small, closed, named set — not a guess, and not the full generic L4 taxonomy assumed from
+memory. This grounds the `client_mint_object` rights-table audit started earlier today in real
+type names rather than raw numeric switch cases, without inventing anything the binary doesn't
+itself say. No anomaly found: every type that appears is one the frame/badge code already
+treats consistently.
