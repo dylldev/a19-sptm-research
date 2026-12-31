@@ -5245,3 +5245,15 @@ stronger barrier depending on whether every entry changed cleanly or not. This i
 correctly-guarded shared primitive. No bug found in the ~2/3 of the function reviewed (the final
 third is cleanup/refcount release, following the same pattern as every other operation reviewed
 today).
+
+---
+
+## 2026-12-30 (abandoned the automated bulk-scan attempt; continuing the manual per-ID sweep, which has been reliable all along)
+
+The backgrounded Python script meant to scan all ~38 function IDs' flags/handler values in one
+pass produced no output after a long wait and left no running process — almost certainly broken
+by shell quoting when the command was passed through the background-task wrapper, not by
+anything about the target binary or the `rea` tool itself. Abandoning that approach rather than
+debugging shell-quoting issues further; the manual per-function method (search string → xref →
+read-bytes triple → decompile) used for every other function today is slower but has been
+completely reliable, so continuing the sweep that way.
