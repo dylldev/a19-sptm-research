@@ -8490,3 +8490,34 @@ Also confirmed TXM has no large analog to SPTM's 573KB `__LATE_CONST` region —
 `__DATA_CONST.__const` (already fully scanned: the 17-entry property table and the 25-UUID
 allowlist) is TXM's only sizable data region, so today's structural scan of TXM is complete,
 not partial.
+
+---
+
+## 2026-12-31 (Found SPTM's master frame-retype authorization function -- the real gatekeeper for every physical-frame type change. Confirms the 60-type dispatch table's exact role and reveals a per-type transition-legality bitmap)
+
+Traced the `mark_fte_xnu_tagged` debug string to its real function, `FUN_fffffff02710a90c`,
+and it is clearly SPTM's central **retype authorization** routine (confirmed by its own
+assertion strings: `new_type`, `current_type`, `retype_params`, `"Frame expected to have been
+acquired has not been acquired"`). This is the single function every physical-memory-frame
+type change in SPTM must go through. Concretely, before allowing any type change, it checks, in
+order: (1) the target physical address is 16KB-aligned and within the valid physical range;
+(2) both the current and requested type codes are within bounds (`<= 0x43`, i.e. 68 — close to,
+and consistent with, the ~60-type table found earlier); (3) the frame's ownership/domain is
+correct and the frame has actually been exclusively acquired by the caller (not just assumed);
+(4) **a per-current-type 128-bit legality bitmap is checked** — bit `new_type` of
+`current_type`'s own bitmap must be set, or the retype is refused outright. Only after all of
+that does it call the per-type custom retype handler from the 60-entry/144-byte-stride dispatch
+table found earlier (confirmed here directly: `(&PTR_FUN_fffffff0270ae2c0)[current_type * 0x12]`
+— `0x12` qwords = `0x90` bytes, exactly matching the table's stride, and `0xae2c0` is 8 bytes
+into the table found at `0xae2b8`, meaning the retype-handler pointer is the *first* of the two
+function-pointer fields per entry).
+
+**This means the per-current-type transition-legality bitmap is the actual, complete policy
+object this project has been looking for in spirit** (it governs exactly which type-to-type
+transitions SPTM permits, in one place) — not the anti-replay nonce table (that is TXM's, a
+different subsystem) but the SPTM-level analog: the real rulebook for what a physical page is
+allowed to become. No flaw found in the validation itself — every check here is explicit and
+fails closed, consistent with everything else audited this session. Next concrete step: extract
+the actual 128-bit bitmap value for a few specific current-types (the bitmap address is
+`pcVar18 + 0x40`/`+0x48` where `pcVar18 = &DAT_fffffff0270ae250 + current_type * 0x90`) to see
+exactly which transitions are allowed from, e.g., an XNU-owned frame.
