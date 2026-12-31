@@ -6905,3 +6905,15 @@ project, so it doesn't need independent re-verification.
 
 No security-relevant content here — logging this as a checked, closed dead end rather than a
 lead, so it's not revisited without reason.
+
+---
+
+## 2026-12-30 (closed the last unreviewed TXM thread-entry helper: `FUN_fffffff017080044` is generic dyld chained-fixup pointer relocation, standard Mach-O load-time bootstrap, not security logic)
+
+Finished reviewing the last of the four helpers called from TXM's thread/stack-management
+`entry` function. `FUN_fffffff017080044` is the standard "chained fixups" pointer-rebasing loop
+every Mach-O image with this load format runs once at startup to adjust internal pointers for
+its actual load address. No decision logic, nothing TXM-specific, no further lead here. This
+closes out the `entry` function's helper review — all four are now accounted for (one-time
+global init, the large parameter-copy block, the `__bootcode` svc trampolines, and this generic
+relocation routine).
