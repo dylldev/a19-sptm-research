@@ -6311,3 +6311,31 @@ trace — confirmed the pattern but not the registration site). This is still th
 well-scoped lead for continuing this research, and is recorded precisely enough (the `+0x30`
 offset, the template shape, and where its init function lives) that a future session should be
 able to pick it up without repeating today's exploration.
+
+---
+
+## 2026-12-30 (new area found: TXM's thread/stack-management entry point — gating looks correct, deeper logic not yet reviewed)
+
+Opened up a genuinely new, previously-unreviewed subsystem today: TXM's thread/stack
+management, reached via its "provided stack is not page-aligned" panic string. The containing
+function is literally named `entry` by Ghidra (not the usual `FUN_...` auto-name), suggesting
+this is a real, externally-reachable entry point — plausibly what XNU calls into when asking TXM
+to run something on a caller-supplied thread stack, matching the three thread-stack panic
+strings seen in TXM's string table ("stack is not page-aligned", "thread stack is already in
+use", "thread stack cannot be resumed").
+
+What's visible at this top level: a guard on register x18's sign bit redirects to a different
+path when set (plausibly "already running nested/elevated," not the normal new-thread-launch
+case); otherwise the provided stack pointer must be exactly page-aligned (16 KB, matching SPTM's
+page size) or it panics; once validated, it zeroes a small metadata header stored near the end
+of that stack page (an "in use" byte and a 4-byte field, plausibly a generation counter or
+owning-thread id) before handing off to four further functions that do the real thread-launch
+work, none of which have been opened yet.
+
+No bug found in this top-level gating — the alignment check and the dual-path dispatch both
+look deliberate and correctly ordered — but the real logic (and the other two documented panic
+cases, "already in use" and "cannot be resumed," which are presumably enforced somewhere inside
+those four unreviewed helper calls) hasn't been looked at yet. This is a solid new lead for
+continued work: a reachable entry point, genuinely different in kind from everything reviewed
+today (Image4 trust evaluation, SPTM's page-table operations), that hasn't had any pass at all
+until now.
