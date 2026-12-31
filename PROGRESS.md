@@ -6889,3 +6889,19 @@ hand, so this is recorded as a well-reasoned, externally-supported conclusion ra
 directly-proven one. Flagging this as the honest stopping point for this specific thread rather
 than continuing to search TXM/SPTM's own code for a check that, if the standard architecture
 holds, wouldn't be expected to live there anyway.
+
+---
+
+## 2026-12-30 (checked the state machine's most-repeated action — low-level CPU idle/power-state code, no security decision logic; no further leads from this specific function)
+
+Checked `FUN_fffffff0270b70fc`, the single most-repeated action in the cross-domain state
+machine's transition table (reached from five different states on the same event). It turns out
+to be low-level CPU idle/power-state management: saving exception-level register state, switching
+the active stack pointer bank, and entering a `WaitForEvent()` spin loop — standard ARM64
+core-idle machinery, not a permission or dispatch decision. It contains one more instance of the
+same `halt_baddata()` decompiler-confusion artifact already established as benign (an isolated
+non-decodable word between normal code, not a hidden branch) several times earlier in this
+project, so it doesn't need independent re-verification.
+
+No security-relevant content here — logging this as a checked, closed dead end rather than a
+lead, so it's not revisited without reason.
