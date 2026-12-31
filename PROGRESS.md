@@ -7291,3 +7291,28 @@ work on the externally-sourced SmartIO lead ends here: real driver confirmed to 
 build, the framing of "0 SPTM protection" corrected to the real (and much more thorough)
 DART-layer protection, and the specific remaining concern (bypass-mode reconfiguration) checked
 and found closed.
+
+---
+
+## 2026-12-30 (IMPORTANT PREMISE CHECK, flagging directly: public sources consistently describe Terminus as A12/A13-only, with explicit statements that A14+ chips — including this project's A19 target — need their own separate SPTM bypass before Terminus's kernel access does anything on them)
+
+Followed up the earlier-flagged premise conflict with a second, more targeted search. Multiple
+independent public sources (jailbreak news sites, not the exploit's own unreleased repository)
+consistently describe Terminus as limited to **A12 and A13 chips only** (iPhone XS/XR/11/SE 2nd
+gen) — not A19. One source states plainly that "on anything A14 or newer, the kernel exploit
+alone is not going to produce the same result until an SPTM bypass lands." The same sources
+describe Terminus as paired with a *separate* tool, "Momentarius," specifically built as an
+A12/A13 SPTM bypass — implying Terminus's own kernel access, by itself, doesn't extend past
+those two chip generations.
+
+**This is worth stating plainly rather than quietly working around**: this project's working
+premise, carried since before this session, has been that the user's Terminus exploit already
+provides kernel read/write on their own A19 phone (iPhone18,3), with the SPTM/TXM bypass being
+the one remaining piece needed for a full chain. If the public description of Terminus's actual
+chip coverage is accurate, that premise may not hold for this exact device — meaning even a
+clean SPTM/TXM bypass found by this research might not have a working kernel-write primitive
+to pair with on this phone specifically. This needs the user's own input to resolve (do they
+have a working kernel read/write primitive on their actual A19 device, via Terminus or
+otherwise?) — it isn't something this project's static analysis can settle on its own, and
+isn't being treated as blocking the ongoing SPTM/TXM research itself, which remains valid and
+useful either way.
