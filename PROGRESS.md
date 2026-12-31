@@ -8521,3 +8521,31 @@ fails closed, consistent with everything else audited this session. Next concret
 the actual 128-bit bitmap value for a few specific current-types (the bitmap address is
 `pcVar18 + 0x40`/`+0x48` where `pcVar18 = &DAT_fffffff0270ae250 + current_type * 0x90`) to see
 exactly which transitions are allowed from, e.g., an XNU-owned frame.
+
+---
+
+## 2026-12-31 (Extracted real transition-legality bitmaps for several frame types: type 0 can become anything, types 1-10 have zero legal outgoing transitions, type 11 can become one of 25 specific named types)
+
+Read the actual 128-bit transition bitmap for the first 12 frame types directly from SPTM's
+data:
+- **Type 0**: bitmap is all-ones (every bit set) — type 0 can legally transition to *any* other
+  type. Consistent with type 0 being a generic "free/untyped" starting state (not confirmed by
+  name, stated as the most likely reading given the data).
+- **Types 1 through 10**: bitmap is all-zero — **no legal outgoing transition exists from any of
+  these types** at all, as far as this one check is concerned. Honestly flagging that I don't
+  yet know why (these could be terminal/fixed types that are simply never retyped once set, or
+  there could be a second code path with a different bitmap for some of them — not confirmed
+  either way tonight).
+- **Type 11** (`0xb`, the one given special-case handling in the code already read): a real,
+  non-trivial bitmap — it can legally become any of types
+  `{1, 11, 14, 15, 16, 17, 18, 20, 21, 22, 23, 24, 25, 29, 30, 31, 32, 33, 34, 35, 37, 41, 42,
+  63, 67}` (25 destinations, including itself).
+
+This is genuine, directly-extracted ground truth about SPTM's internal memory-type state
+machine — the actual rules governing what a physical page's "type" is allowed to become,
+previously completely inaccessible before today's chained-fixup decode breakthrough. No type
+names recovered yet (see earlier entry on the missing name-lookup function), so these are
+numeric type codes only; matching them to real meaning (XNU-owned, SPTM-private, TXM-code,
+etc.) is the natural next step, likely achievable by cross-referencing which numeric type code
+each of today's already-identified special functions (like the retype handler, the DART/NVMe
+frame-type checks from earlier sessions, etc.) actually operates on.
