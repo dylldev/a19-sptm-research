@@ -9752,3 +9752,25 @@ next-session target (extract and open sepOS, then look for the real `SK_HIB_star
 whether it enforces any kind of monotonic counter across hibernate cycles), not a vague "look
 deeper" -- but it is not something to start without deliberately choosing to extract that new
 firmware image first.
+
+---
+
+## 2026-12-31 (Real blocker found and documented for the SEP/SK_HIB_start thread specifically: the Secure Enclave firmware image is genuinely encrypted, no key available -- this closes that one avenue, not the session)
+
+Extracted the Secure Enclave (SEP) firmware for this exact device/build from the already-
+downloaded IPSW (`sep-firmware.v57.RELEASE.im4p`, no new download needed, still $0 budget) to
+follow up on the `SK_HIB_start` lead from the last entry. Confirmed it is genuinely encrypted,
+not just differently-packaged: the extracted payload measures 7.997 bits of randomness per byte
+(out of a possible 8, i.e. statistically indistinguishable from random noise), and `ipsw`
+itself reported it as "extracting encrypted IM4P payload" -- unlike iBoot, SPTM and TXM on this
+device, which are all plain, directly-readable binaries once unpacked. SEP firmware encryption
+uses a key that is fused into that specific physical Secure Enclave chip and is not published
+or derivable by Apple's own tools from the outside -- getting it would need either Apple's own
+private per-build key (not available) or a working exploit against the Secure Enclave itself,
+which is a different, much harder target than this project's existing AP kernel read/write
+exploit (Terminus targets the application processor, not the SEP coprocessor).
+
+**This is a real, specific technical blocker for this one sub-thread, not for the project as a
+whole**: the `SK_HIB_start`/Secure-Enclave side of the hibernate-freshness question cannot be
+pursued further with what's available right now. Logging it plainly rather than guessing at
+its contents. The rest of the project's open threads are unaffected and continue normally.
