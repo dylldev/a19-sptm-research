@@ -8233,3 +8233,25 @@ and two with no tag at all (just zeros). All 17 vtable addresses logged for dire
 decompile the 18 methods of the BNCH entry specifically, since that is the one most likely to
 contain the real nonce-exemption logic this project has been trying to find since early
 sessions.
+
+---
+
+## 2026-12-30 (Correction and completion: got the real tag for all 17 property-type descriptors; confirmed all share one generic vtable, so per-type behavior must come from code that switches on the tag elsewhere, not from custom methods)
+
+Correcting the previous entry's tag readings (some were offset wrong) by re-extracting each
+descriptor's full 40-byte trailing metadata precisely. **All 17 real tags, read directly from
+the binary**: `HMHC`/`CHMH`, `vb1c`, `10pa`, `la1c`, `60pa`, `ng1c`, `2amv`, `namv`, `tb1c`,
+`3amv`, `nv1c`, `xneg`, `fcbs`/`sbcf`, `ORPC`/`CPRO`, **`HCNB`/`BNCH`**, `gmdp`/`pdmg`,
+`hcnl`/`lnch`. (Several store the tag forward and byte-reversed back to back, as noted before;
+others store it once.) `BNCH` remains the one tag independently confirmed as a real, public
+Apple IMG4 manifest property (boot nonce hash) — the others are read here as raw fact, with no
+invented meaning, since I can't independently verify what they stand for.
+
+Also checked: all 17 descriptors point to the exact same 18-entry vtable address
+(`0x170667a8...`) — they are not individually customized. This means any per-property-type
+special-casing (such as the nonce-exemption behavior this project has been hunting) has to live
+in code that reads this table and branches on the *tag value itself*, not in separate per-type
+functions. That matches the shape of the `allow_mix_n_match`/manifest-property-lookup code
+already found and walked earlier today (`sub_fffffff01706aa18`, the bounds-checked property
+validator) — next step is finding where that code (or something like it) specifically compares
+against `BNCH` and seeing what branch that produces.
