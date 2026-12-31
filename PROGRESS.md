@@ -7851,3 +7851,34 @@ next session is using a proper chained-fixups parser (many open-source ones exis
 of `ipsw`'s own dyld/macho tooling, already installed this session — worth checking whether
 `ipsw macho` has a dedicated fixups-dump command) rather than re-deriving the bit layout from
 memory again.
+
+---
+
+## 2026-12-30 (REAL BREAKTHROUGH: fully solved the Swift-metadata blocker using `ipsw macho dump --addr`, which correctly auto-decodes the chained-fixup/auth pointers that defeated hand-rolled math all session)
+
+Found the actual fix: `ipsw macho dump <file> <address> --count N --addr` resolves a chained-
+fixup/authenticated pointer slot to its real target address automatically — it does the exact
+bit-layout decoding I was getting wrong by hand. Combined with direct Python file reads for the
+plain 32-bit relative pointers (type reference, witness table — both already proven reliable
+today), there is now a complete, verified, two-part method for reading any Swift protocol
+conformance record in these binaries:
+1. Read the conformance record's 16 bytes directly from the file (file offset = vmaddr -
+   0x7ffc000 for `sharedcache`'s `__TEXT`, confirmed 1:1 from its own segment table).
+2. Decode the type-reference and witness-table fields as ordinary 32-bit relative pointers
+   (`target = field_address + raw_value`) — already working.
+3. For the protocol-descriptor field: if its low bit is set, that marks an indirect GOT-style
+   reference. Strip the low bit to get the GOT slot's real address, then resolve *that slot's
+   contents* with `ipsw macho dump <file> <slot_addr> --count 1 --addr` to get the real
+   protocol descriptor address.
+
+**Verified concretely** on the `DeviceMemoryKeyStoreTest.Service` conformance
+(`location 0x8f84cf4`): the protocol field resolved to GOT slot `0x9491be8`, which `ipsw`
+decoded to `0x91f7984` — landing cleanly inside `__TEXT.__constg_swiftt`
+(`0x91f74dc`-`0x9266604`), exactly the section generic Swift type/protocol descriptors live in.
+This is a real, working, no-longer-guessed pipeline.
+
+**Next step, now fully unblocked**: locate `MemoryUpcallsPrivateHandler`'s own protocol
+descriptor address (from its mangled-name symbol's location), then walk all 868 conformances
+in `sharedcache` through this same pipeline and filter for the one whose resolved protocol
+address matches. That finds the real conforming type and its witness table, which gives the
+real handler function addresses to decompile.
