@@ -8255,3 +8255,62 @@ functions. That matches the shape of the `allow_mix_n_match`/manifest-property-l
 already found and walked earlier today (`sub_fffffff01706aa18`, the bounds-checked property
 validator) — next step is finding where that code (or something like it) specifically compares
 against `BNCH` and seeing what branch that produces.
+
+---
+
+## 2026-12-31 (SIGNIFICANT FINDING: TXM contains a hardcoded allowlist of 25 specific provisioning-profile UUIDs, checked against every profile's own UUID during manifest validation -- flagging prominently, not yet understood well enough to call it a bypass)
+
+Using the `ipsw` auth-pointer decode technique on TXM's data tables (same method developed
+earlier tonight), found and successfully decompiled `FUN_fffffff017030000` — a real TXM
+function that: reads a profile's `"UUID"` property as a 36-character string, hex-decodes it to
+16 raw bytes, then **loops through a table of 25 entries, comparing the decoded UUID against
+each one**. The table at `0xfffffff017020000` holds offsets to 25 real ASCII UUID strings,
+which I extracted directly from the file:
+
+```
+fbe71da1-0834-4d49-9b41-d3fa7f9e4d4f
+9c0fab7e-93cf-4d83-8340-9ea33b5846cc
+d9d5fa63-7084-4346-bada-96e463ad1771
+c7854afa-6894-4864-8d3c-15f6ccc6728d
+3d2a1eea-d1f8-42ab-af5a-545ce51054a7
+85255e8b-352b-4d58-8e09-81203580f434
+8f327bd3-89e8-46e5-bcf5-72a260f6dd36
+8c9a3b2d-c2a3-47f5-b7fc-ae7bcdc79cbf
+e09bc661-bd16-4be0-9800-5235640f3392
+91c408d9-0fbe-44c4-aa74-37c7f734e159
+2bd82cb4-9549-4f99-b578-506b4a05b00c
+b9e61602-b1a2-4b73-b0f9-54cc3fff4244
+d1576fca-f736-46eb-8ac5-d5b4db7503ac
+8ae887e0-8d30-448a-b10d-0312c5b71f05
+3d98340d-a43f-4263-8645-51937b4bffd0
+4a20c45a-2a99-4ad8-bdd2-c7ab4b0c1a8d
+bee84af7-d2ca-44e9-992b-54db447d20fc
+294be08b-487f-4020-a986-011dbc7a4fc8
+65033b0b-6071-4ad2-8509-f8e087b74d5b
+48988f8b-9b77-4165-8eb1-038a0745dc87
+97b12f3c-1687-4883-93e0-f3ac1292a654
+09fcf192-750c-4a39-9a0e-cfe6faa82275
+cbfd2102-86b1-4895-990f-dbaece4c63f2
+1cf29dc4-4f08-457d-b9a7-512c89f0e142
+2f319679-66b9-44cf-9cf0-723471de0db9
+```
+
+**What is confirmed, directly from the decompiled code**: the function errors out with
+`"profile does not have a UUID"` or `"profile UUID is not a string"` / `"profile does not have a
+standard length UUID"` if the UUID property is missing or malformed — so every profile TXM
+processes through this path is expected to carry a UUID, and that UUID is checked against this
+specific list of 25.
+
+**What is NOT yet confirmed, stated honestly rather than guessed**: what TXM does differently
+when a profile's UUID *does* match one of these 25 versus when it doesn't — the decompiled
+output available right now shows both the "match" and "loop exhausted" cases converging on the
+same label, and the real behavioral difference (if any) is in code not yet traced from there.
+It is also not yet established whether these 25 UUIDs are: (a) specific *known, individual*
+restore/provisioning profiles Apple issued (e.g. for internal engineering builds, demo units,
+or special device classes) that get recognized and trusted here, (b) a revocation list (profiles
+explicitly *blocked* rather than trusted), or (c) something else entirely. This needs the
+calling function's logic (what reads this function's result and how it changes behavior) traced
+next, before treating this as useful for the bypass one way or the other. Flagging this
+prominently because a hardcoded list of 25 specific trusted-or-blocked UUIDs inside TXM's own
+code, never found by this project before, is exactly the kind of concrete artifact worth the
+user's own attention regardless of what the follow-up analysis shows.
