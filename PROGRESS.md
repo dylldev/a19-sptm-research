@@ -6475,3 +6475,27 @@ missing handler to an unchecked call exists in this function.
 
 This also formally resolves the SPTM dispatcher search parked earlier today as genuinely found,
 not just further narrowed — closing out the oldest open thread from this whole session.
+
+---
+
+## 2026-12-30 (verified: dumped dispatch_cmd_handler's real handler table — confirms the null-check theory with concrete data, maps the next layer down)
+
+Dumped the actual 5-domain x 7-command handler table (`UNK_fffffff02701f508`) that
+`dispatch_cmd_handler` indexes into. Two of the five domain rows (domain 0 and domain 4) are
+entirely null — every one of their 7 command slots is a null pointer — while domains 1-3 have a
+mix of real handlers and nulls. This is real, concrete confirmation of what the function's logic
+predicted: domains 0 and 4 are legitimate, in-range values by the dispatcher's own bounds check,
+but have no handlers wired up in this build, and the dispatcher's null-check-before-call (already
+confirmed by reading the code) is what keeps that from being a problem.
+
+Checked one of the populated slots (domain 3, command 0) to see if it leads directly into the
+38-entry per-function-ID table reviewed in today's earlier breadth sweep — it doesn't; it forwards
+into yet another layer of the cross-domain engine with a fixed table-id of 2, rather than landing
+on the function-ID table directly. So there's at least one more layer between this top-level
+command dispatcher and the function-ID table from this morning's work — a clear, concrete next
+step (check domain 1 and domain 2's populated handlers next) rather than a vague "keep digging."
+
+This is the strongest result of the whole session: SPTM's actual top-level dispatcher, fully
+read, every check accounted for, concrete data backing the null-handler-safety conclusion instead
+of just analogy. Logging this and the full day's work as a solid stopping point for a dedicated
+review before continuing further.
