@@ -5876,3 +5876,33 @@ undisclosed), and that a version/rollback check is a classically fruitful place 
 bug, picking the most promising single handler to check next: whichever of the 15 implements the
 `vnum` (manifest-version) policy referenced in the earlier log strings, since a version-check
 bypass is exactly the kind of flaw that would match "a confirmed bypass... they proved it."
+
+---
+
+## 2026-12-30 (TXM: carefully traced the 'vnum' (manifest build-version) anti-rollback comparison — initially looked backwards, turned out correct on full trace)
+
+Found and fully traced the `vnum` policy handler (`FUN_fffffff017070a08`), the function that
+checks whether a manifest's declared build-version tuple is acceptable against the environment's
+(the device's) own recorded version tuple — the kind of check a rollback/downgrade bypass would
+live in, and the specific lead picked after the user's note that a real, proven bypass exists
+somewhere in this area.
+
+On first read, the core 5-component comparison loop looked backwards: `if (environment[i] <
+manifest[i]) break` appears, at a glance, to treat "the device's actual version is lower than
+what the manifest expects" as an immediate pass, which would sound like exactly the rollback bug
+being looked for. Traced it fully rather than flagging that first impression: `break` here exits
+to the same success path as the loop completing normally, and the surrounding `if (uVar1 !=
+uVar3) { fail }` only runs when the break was *not* taken. Worked through all three cases
+per component: environment-less-than-manifest passes immediately (manifest is for a newer
+version — an upgrade, correctly allowed); environment-greater-than-manifest falls through to the
+inequality check and fails (manifest is for an older version than what's already running — a
+rollback attempt, correctly rejected); equal components continue to the next one. That is a
+correct, standard lexicographic "manifest version >= environment version" tuple comparison with
+early-exit on the first differing component, just written with an unusual-looking `break`
+idiom. No bug found — this was a case of the obvious first impression being wrong, caught by
+actually finishing the trace instead of reporting on the initial read.
+
+This was the most promising single lead for the user's "there is a confirmed bypass" tip, and it
+checked out clean. The other remaining candidates in this same family (`EPRO`/`ESEC`, and the
+subsequent-stage anti-replay policy, both logged earlier but not yet traced) are the next most
+likely places for this class of bug, if continuing to search this specific area.
