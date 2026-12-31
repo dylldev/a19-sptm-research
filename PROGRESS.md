@@ -6595,3 +6595,36 @@ No security conclusion from today changes as a result — the four null-check co
 domain-switch primitive are all independently real findings — but the specific "where's the
 38-function dispatch" thread is now correctly understood as already closed by prior work, not a
 loose end needing further search.
+
+---
+
+## 2026-12-30 (RESOLVED: found and fully verified SPTM's own guard against re-registering a dispatch/call-gate table at runtime — genuinely secure, confirmed with evidence from both today and an earlier session)
+
+Given today's finding that TXM registers its call gates with SPTM via a one-time boot supervisor
+call (from an earlier session), the obvious next question was: does SPTM's *receiving* side
+actually enforce "once only," or could the same registration call be issued again later — by a
+compromised TXM, or anything able to reach the same mechanism — to swap in an attacker-controlled
+call gate? Found the answer directly: `sptm_register_dispatch_table` (`FUN_fffffff027103a9c`),
+the function TXM's registration call ultimately lands in.
+
+It has three layers of protection, all confirmed by reading the actual code:
+1. **A bootstrap-stage gate**: panics immediately ("Unexpected bootstrap stages reached") if a
+   specific bit of SPTM's central bootstrap-stage flag is already set.
+2. **A range check** on the table ID being registered.
+3. **An explicit occupied-slot check**: panics ("tried registering the same dispatch table
+   twice") if that specific table ID already has a non-null entry.
+
+Checked item 1 against what an earlier session in this project had already independently and
+rigorously established about that same bootstrap-stage flag: it is a strict, one-way ratchet
+(`bootstrap_stage_announce` panics if a stage is announced twice, and there is no mechanism
+anywhere in SPTM to clear a stage bit once set). Combining the two: once boot passes the
+relevant stage, `sptm_register_dispatch_table` becomes **permanently uncallable** for the rest
+of the device's uptime, and even within the boot window, it would refuse to silently overwrite
+an already-registered table.
+
+**Conclusion, with real confidence behind it**: SPTM's call-gate registration mechanism is not a
+runtime attack surface. A dispatch table, once installed during boot, cannot be replaced, and the
+registration path itself closes permanently once boot finishes. This directly answers and closes
+the question raised by today's rediscovery of the call-gate architecture: the mechanism that
+makes the whole dispatch system hard to trace statically is also, independently, hard to abuse
+at the one point where it accepts external input (TXM's boot-time registration call). No bug.
