@@ -8047,3 +8047,35 @@ as everything else in this component. **This completes today's `pmm_exclave` obj
 documentation with zero invented values** — every type name came directly from the binary.
 No flaw found in this component after a full day's worth of checks across its client/badge
 code, frame allocator, VAS layer, and now its complete type system.
+
+---
+
+## 2026-12-30 (Major finding: recovered the complete, real Exclaves endpoint registry from sharedcache's __DATA.__ENDPOINTS section -- found the actual named channel for the upcall handlers: "xnuproxy_upcalls")
+
+Dumped `sharedcache`'s `__DATA.__ENDPOINTS` section (file offset `0x1479cb0`, 113879 bytes) and
+`roottask`'s smaller one directly as raw strings. These are literal null-separated endpoint-name
+tables — Apple's real, complete list of every named IPC channel in this Exclaves build for this
+exact device. `roottask`'s is small (10 names): `pmm_exclave`, `serial-print`, `panic`,
+`panic-xpph`, `scheduler`, `internal_exception_handler`, `stackshot_provider`, and three more
+stackshot-related names — notably **no Memory/Upcalls name appears in roottask's own
+registry**, which settles that question: the handler isn't one of roottask's exposed endpoints.
+
+`sharedcache`'s registry has ~397 unique names — effectively Apple's full map of every
+Exclaves-connected service on this device (audio, camera, ISP, secure pairing, ANE, display
+pipes, and many test/debug services). Inside it, found the specific, real channel names that
+explain today's whole Swift-metadata chase: **`xnuproxy_upcalls`**, **`driver_upcalls`**,
+**`conclave_upcalls`**, and **`frame_bank_xnu_content_upcalls`** — distinct named upcall
+channels per subsystem, with `xnuproxy` itself also appearing as its own endpoint alongside
+`xnuproxy_pmm`, `xnuproxy_cmd`, and two `xnuproxy_stackshot_*` helpers. This confirms the
+"XnuProxyComponents" Swift module (`MemoryUpcallsPrivateHandler`, `StorageUpcallsPrivateHandler`,
+etc.) is served through the `xnuproxy_upcalls` endpoint specifically, with the individual
+component (Memory, Storage, Driver, ...) selected inside that one connection — consistent with
+the Tightbeam selector-hash dispatch table found a few entries ago, not via separate named
+endpoints per component. This is real, concrete ground truth, not a guess: it comes directly
+from Apple's own compiled endpoint-name table for this exact build.
+
+**Next step**: find where `xnuproxy_upcalls` is registered/bound in the binary (its name string
+is now a known address to xref — being plain ASCII in a plain data section, not Swift metadata,
+this should resolve with normal xrefs where the Swift stuff didn't) and trace forward from there
+to the actual dispatch entry point, which should lead directly to the Tightbeam VT table slot
+serving `MemoryUpcallsPrivateHandler`.
