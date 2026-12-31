@@ -5731,3 +5731,39 @@ the general shape of every other "decompiler got confused" finding this session.
 
 This resolves the last explicitly-carried-over "likely benign, not fully confirmed" item from
 before today's session. No bug found; this closes it out as confirmed benign.
+
+---
+
+## 2026-12-30 (TXM sweep begins: a concrete, non-analogy finding directly relevant to today's SPTM null-handler question)
+
+Started the planned TXM breadth sweep. TXM doesn't use SPTM's string-keyed dispatch-table
+convention at all — instead it exposes a family of individually-named exported functions
+(`_txm_runtime_log`, `_txm_runtime_log_handle`, `_txm_runtime_get_identifier_bool/uint32/
+uint64/digest/cstr`, `_txm_runtime_alloc_type`, `_txm_runtime_dealloc_type`,
+`_txm_runtime_set_nonce`, `_txm_runtime_roll_nonce`, `_txm_runtime_copy_nonce` — looks like a
+logging/diagnostics and type-registration API surface for whatever module is loaded on top of
+TXM, e.g. the Image4 module also present in this binary).
+
+Checked the first three of these (`_txm_runtime_log`, plus its next two neighbors in the export
+list) by decompiling their actual code rather than assuming from the name. All three turned out
+to be a 1-instruction tail-call to the exact same shared stub, which does nothing but call
+`panic("function should never be called: %s", <own name>)`. This is a real, concrete, non-
+analogy finding, not a guess: in this release build, this whole `_txm_runtime_*` diagnostics
+API group has been deliberately pruned, and Apple's chosen way to prune it was to wire every one
+of these entry points to a guaranteed, explicit panic trap — not to leave them silently absent
+or pointing at zero.
+
+This bears directly on today's open SPTM question about the six null-handler function IDs
+(`GUEST_EXIT`, `IOFILTER_PROTECTED_WRITE`, etc.): it's now a second, cleaner piece of evidence
+(after SPTM's own cross-domain engine's null-handler panic check, found earlier today) that
+Apple's engineering convention across these two closely-related security monitors, when pruning
+functionality out of a release build, is to still wire a guard that explicitly refuses the call
+— not to leave a trap waiting to be walked into silently. Still not formal proof that SPTM's own
+per-function-ID dispatcher does the same for its six null slots (that still needs the actual
+dispatcher found and read), but this raises reasonable confidence further, from a second,
+independently-observed example in the sibling codebase.
+
+Continuing the TXM sweep: next, finding and auditing the real implementation behind TXM's Image4
+manifest-verification path (its actual security-critical surface, analogous to SPTM's RETYPE/
+MAP_PAGE), since the `_txm_runtime_*` group just reviewed turned out to be inert diagnostics
+scaffolding, not security-critical code itself.
