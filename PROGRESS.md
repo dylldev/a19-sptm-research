@@ -8371,3 +8371,37 @@ developer profile could be made to say. Finding one in the wild (leaked internal
 jailbreak community knowledge of the same UUIDs, etc.) would need to be checked by other means
 than static analysis — noting this as the natural next step, not something I can verify from
 the binary alone.
+
+---
+
+## 2026-12-31 (Closing the loop: the exemption is gated on the profile's own "AppleInternalProfile" flag being true -- this is an Apple-employee-only mechanism, not an open door, unless a genuine Apple-internal profile with one of the 25 UUIDs can be obtained)
+
+Found and decompiled the function (`FUN_fffffff017046c74`) that sets the property-flag bit
+checked earlier: it reads the profile's own `"AppleInternalProfile"` boolean key (a real,
+documented `.mobileprovision` dictionary key Apple uses for its own internal/employee
+engineering profiles) and returns true only if that key is present and set to `1`.
+
+**Complete, accurate picture now**: the 25-UUID signature-check exemption only applies to
+profiles that *already* declare themselves `AppleInternalProfile: true` — and such a profile
+still has to be a genuinely Apple-signed provisioning profile to pass TXM's outer validation in
+the first place (the container's own signature chain is a separate check from the
+`SCVerifySignature`-for-developer-authorization sub-check this exemption skips). So this is not
+a way to make an arbitrary self-made profile bypass signing — it is a narrower, Apple-internal
+mechanism: among Apple's own internally-issued profiles, 25 specific ones (identified only by
+UUID) get an extra pass on developer-authorization signature checking that other internal
+profiles don't.
+
+A quick web check corroborates the general shape of this (public research on an older TXM
+build, A15/A16 era, found sibling strings like `skipTrustEvaluation` and `allowAnySignature`,
+though not present verbatim in this exact build — consistent with Apple renaming/restructuring
+this mechanism across versions, not with it being invented or misread here) — see
+[8kSec's SPTM/TXM write-up](https://www.8ksec.io/sptm-txm-part1-basics/) and
+[Proteas's SPTM notes](https://proteas.github.io/ios/2023/06/09/some-quick-and-discrete-notes-on-sptm.html)
+for that prior, independent documentation of TXM having exemption-style mechanisms in general.
+
+**Honest bottom line for the project**: this is real, newly-documented, concrete ground truth
+about exactly how TXM's developer-authorization check can be exempted — but it depends on
+possessing a genuine Apple-signed internal profile carrying one of these 25 specific UUIDs,
+which is not something static analysis of this binary can produce. Whether any such profile has
+ever leaked or is known in jailbreak-research circles is a question for a different kind of
+search (leaked-document archives, jailbreak community knowledge), not more binary analysis.
