@@ -9832,3 +9832,20 @@ barrier-protected TLB-invalidation sequence as every other SPTM mutation audited
 flaw found -- this is exactly the kind of check that would prevent a process from unnesting
 (and thereby gaining unmediated access to) memory outside the shared region it was actually
 granted.
+
+---
+
+## 2026-12-31 (Quick verification: the hibernate "zeroHMAC" comparison constant is genuinely all-zero bytes, not a mislabeled trick value; also audited sptm_uat_destroy_state -- clean, consistent)
+
+Checked the actual bytes of `DAT_fffffff02701b1e8` (the "all zero" buffer the hibernate-restore
+function compares every HMAC field against) directly in the binary: confirmed it is genuinely
+48 bytes of `0x00` (matching `HIBERNATE_HMAC_SIZE`), ruling out one easy way such a check could
+be silently defeated (a constant that looks like "zero" in source but isn't in the compiled
+binary). The check is real.
+
+Also looked at `sptm_uat_destroy_state` (`FUN_fffffff0270cb504`): validates the object's type
+tag is one of the recognized UAT state kinds before doing anything (hard panic otherwise with
+the literal message `"... is not a valid UAT state object type ..."`), checks each translation-
+table page's own state marker is in the expected "active" state before marking it destroyed,
+overwrites the freed TTBR fields with the project's established `0xff` "unset" sentinel pattern,
+and uses the same already-destroyed/double-free guard seen throughout SPTM. No flaw found.
