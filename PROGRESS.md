@@ -6089,3 +6089,38 @@ Apple's convention here is to explicitly sentinel-guard known gaps, that's a thi
 evidence (after SPTM's own cross-domain engine and TXM's pruned `_txm_runtime_*` group) that the
 team's general practice is to guard against exactly this failure mode, even though SPTM's actual
 per-call dispatcher still hasn't been found and read directly.
+
+---
+
+## 2026-12-30 (TXM: mapped the first-stage anti-replay policy table's internal mechanism — each policy type sets a "nonce required vs optional" flag before a shared nonce-check routine; found the real target by rereading how `decompile` fails on non-function-boundary addresses)
+
+Worked out why `decompile` failed earlier on the jump-table targets (e.g. `0xfffffff017071054`,
+the `rpnh`/index-13 handler): Ghidra never recorded these jump-table case targets as their own
+"procedures" (only 3 procedure boundaries exist in the whole 0x17070e00-0x17071200 span: the
+dispatcher itself, and one shared routine after the table), so `decompile`'s function-based
+lookup has nothing to find there even though the bytes genuinely decode as real instructions —
+confirmed directly with `inspect-native-instruction`. Read the 15 small per-type stub handlers
+as raw instructions instead, since `decompile` can't reach them.
+
+What they actually do: each stub loads a small per-type tag constant and a `param_2` flag value,
+then either tail-calls a shared "enforce boot nonce" routine (`FUN_fffffff017071170`, which the
+`rpnh` log line belongs to) or, for some types, skips straight to a fixed return value without
+calling the nonce-check at all. The shared routine's behavior is directly controlled by that
+per-type flag: if the flag's low bit is set, a manifest with *no* anti-replay nonce at all is
+treated as acceptable (logged, explicit, not a silent fallthrough) rather than rejected; if clear,
+a missing nonce is a hard failure. This is a legitimate design (some payload/identity types are
+not expected to carry this kind of nonce), but it means the *correctness* of per-type anti-
+replay enforcement here rests entirely on that fixed per-type table being right — if any type
+that genuinely needs mandatory nonce enforcement were (by original design, not by anything an
+attacker can change at runtime) given the wrong flag, that would weaken anti-replay for that
+type specifically.
+
+I don't have Apple's own reference definitions for which of the ~15-28 identity/policy types are
+supposed to be nonce-exempt, and per this project's rule against inventing build-dependent
+values, I'm not going to guess which assignments, if any, look wrong. What's confirmed: the
+mechanism itself (a fixed, compile-time table deciding nonce-mandatory vs nonce-optional per
+type, consulted by one shared, correctly-failing-closed comparison routine) is sound and not
+runtime-attacker-controllable. Logging this mapped-but-not-fully-verified state honestly rather
+than either over-claiming a bug or declaring it clean, and moving on to other work; this is the
+best candidate today for "a real, proven bypass exists somewhere in here" if someone later gets
+access to Apple's actual policy-type reference to check the table's values against.
