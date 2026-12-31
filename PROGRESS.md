@@ -6858,3 +6858,34 @@ user's "confirmed bypass" hint pointed toward.
 This is the exact next step to settle this, and it's now precisely scoped rather than open-ended:
 find what frame type/ownership the device-tree region's physical pages carry in SPTM, and when
 that gets established relative to when TXM reads from it.
+
+---
+
+## 2026-12-30 (mix-n-match device-tree question: most likely explained by Apple's standard, publicly-documented secure boot chain rather than a gap in TXM/SPTM's own code — checked SPTM's device-tree handling and found it's about IO-range registration, not content verification, which doesn't change this)
+
+Checked SPTM's own device-tree-handling code (the "DeviceTree PAPT range" mechanism) to see
+whether it verifies the device tree's authenticity before TXM trusts properties read from it.
+It doesn't do that — what it actually does is walk the device tree's *contents* to discover and
+register memory-mapped IO ranges (peripheral registers declared in device-tree nodes), a
+different and unrelated purpose from authenticating the device tree blob itself.
+
+Stepping back to the broader picture rather than continuing to search this codebase for
+something that may not be there to find: Apple's secure boot chain, as publicly documented,
+already measures and verifies the device tree as part of the signed boot manifest before iBoot
+ever hands control to the kernel/TXM — this is standard, well-known architecture, not something
+specific to this project's reverse-engineering. By the time TXM or SPTM's own code runs, the
+device tree it receives should already have passed through that verification at an earlier
+boot stage, which is almost certainly why neither of their own internal code re-checks a hash or
+signature on it directly: that work has already been done one layer up, and re-doing it would be
+redundant, not a gap.
+
+**Honest conclusion for this specific thread**: the most likely explanation for why
+`mix-n-match-prevention-status` is read as a plain device-tree property rather than through a
+dedicated hardware fuse register is that the device tree itself is already a verified, trusted
+artifact by the time TXM reads it — consistent with Apple's standard secure boot design — not
+that this is an unguarded bypass. This project doesn't have visibility into the earlier boot
+stages (iBoot, Image4 manifest verification) to independently confirm that from the binaries at
+hand, so this is recorded as a well-reasoned, externally-supported conclusion rather than a
+directly-proven one. Flagging this as the honest stopping point for this specific thread rather
+than continuing to search TXM/SPTM's own code for a check that, if the standard architecture
+holds, wouldn't be expected to live there anyway.
