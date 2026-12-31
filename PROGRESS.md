@@ -8751,3 +8751,24 @@ large named clusters not yet touched (most of `sptm_t8110dart_*`'s ~20 remaining
 finishing all 158 is a genuine multi-session effort, not something to force through in one
 sitting -- continuing to work through more of them now, but flagging this scope honestly rather
 than implying the table will be fully named tonight.
+
+---
+
+## 2026-12-31 (10 more DART operations matched. Running total ~39 of 158, about 25%)
+
+- `sptm_t8110dart_init` → `0xfffffff0270e27b8`
+- `sptm_t8110dart_powerdown` → `0xfffffff0270e5f04`
+- `sptm_t8110dart_powerup` → `0xfffffff0270e3e08`
+- `sptm_t8110dart_enable_translation` → `0xfffffff0270e1db0`
+- `sptm_t8110dart_disable_translation` → `0xfffffff0270e2360`
+- `sptm_t8110dart_map_table` and `sptm_t8110dart_unmap_table` → both `0xfffffff0270e8d44`
+  (another combined handler, same pattern seen several times now: Apple frequently implements
+  a map/unmap pair as one function with an internal direction flag, not two separate table
+  entries)
+- `sptm_t8110dart_set_smmu_window` → `0xfffffff0270e0eac`
+- `sptm_t8110dart_clear_err` → `0xfffffff0270e1a5c`
+- `sptm_t8110dart_query_tlb` → `0xfffffff0270e10d8`
+
+Running total: roughly 39 of 158 (about 25%) now attributed to real names, with every DART
+operation attempted so far successfully matched. Continuing with the remaining UAT, cputrace,
+hibernation, and IO-filter clusters in further batches.
