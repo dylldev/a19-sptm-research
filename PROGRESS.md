@@ -8902,3 +8902,33 @@ operations in SPTM -- have now been read in full depth tonight, and both are rig
 defended. Moving to audit one of the DART (external device memory controller) operations next,
 since that's a different, not-yet-examined subsystem with its own attack surface (a compromised
 or misbehaving hardware peripheral trying to access memory it shouldn't).
+
+---
+
+## 2026-12-31 (Audited sptm_t8110dart_map -- DART IOVA mapping for external DMA-capable hardware devices. Extremely complex; no definitive flaw found, but flagging honestly that this one needs more passes before I'd call it fully cleared)
+
+Read `sptm_t8110dart_map` (`0xfffffff0270e7ca8`) in full -- this is the function that lets a
+specific hardware DART (an IOMMU-style device memory controller, one per peripheral like
+storage or a GPU) be told which physical pages a given external device's DMA engine is allowed
+to touch. This is a genuinely interesting attack surface class, different from the CPU-facing
+map/unmap already audited: the "attacker" here could be a compromised or misbehaving hardware
+peripheral, not just software.
+
+What it checks, in order: the DART instance ID and stream ID are in range; a per-DART "enabled"
+flag is set; the requested IOVA range and scratch-buffer size fit within configured limits;
+physical page numbers are in the valid physical-memory range; existing mappings are compared
+against the new one for compatibility before being overwritten; and there's an explicit
+**per-range access-control check** comparing the requesting device ID and stream ID against a
+separately-stored "IO range restriction" table entry's own recorded device/stream ID and
+expected offset, panicking on any mismatch -- this looks like the real mechanism that stops one
+peripheral from mapping memory that was reserved for a different, more sensitive peripheral.
+It also uses an explicit lock/guard byte (acquired at entry, checked and released at exit) to
+prevent concurrent calls from corrupting shared DART state.
+
+**No definitive flaw found, but this function is dense enough (far more branching than
+map_page or unmap_table) that I'm not calling it fully cleared from one read** -- being honest
+about confidence here rather than overclaiming. The per-device/stream access-control check
+in particular (comparing param_1/param_2 against a stored range-restriction record) is the
+single most interesting spot to re-examine carefully in a future pass, since an off-by-one or
+wrong-field comparison there is exactly the class of bug that would let one DMA-capable device
+access memory meant for another.
