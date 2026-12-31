@@ -9948,3 +9948,24 @@ Overall verdict for this newly-discovered subsystem, stated plainly: a genuine, 
 undocumented hypervisor capability in SPTM, built coherently on top of its existing root-switch
 machinery, with real caller-input restrictions (the `HCR_EL2`/`VTCR_EL2` masking found earlier)
 and consistent fail-closed checks throughout. No exploitable flaw found in any of it.
+
+---
+
+## 2026-12-31 (Audited sptm_bootstrap_validate_alias_ranges: a real, explicit boot-time check that every aliased physical-memory mapping agrees with its "real" mapping -- directly closes off a classic alias-confusion attack class, no flaw found)
+
+`sptm_bootstrap_validate_alias_ranges` (`FUN_fffffff0270d2334`) runs once during boot (protected
+by an explicit "already reached this bootstrap stage" double-announce guard) and checks every
+known alias range -- a region of physical memory that is deliberately mapped at more than one
+address (a legitimate, documented pattern, used e.g. for a boot image mapped both at its normal
+load address and through a separate "PAPT" alias). For every single page in every such range,
+it independently re-resolves the physical mapping two different ways and hard-panics if they
+disagree (`"... has mismatched physical mapping ..."`), and separately re-checks that the raw
+page-table entry at the resolved location matches what's expected (`"... has mismatched PTE
+..."`). It also switches on write-protection for the kernel's own exception-vector table
+(`vbar_el1`) region as part of this same pass, with a bounds check against the boot image's own
+declared range before doing so.
+
+This is precisely the kind of check that would catch a real alias-confusion vulnerability class
+(two different virtual mappings disagreeing about what physical page -- or what permissions --
+back them, which is a classic way such systems get bypassed). Confirmed real and thorough. No
+flaw found.
