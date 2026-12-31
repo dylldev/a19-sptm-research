@@ -6735,3 +6735,17 @@ This doesn't fully close the broader `__bootcode` lockdown question (the exact m
 would reject a *second* call to these specific trampolines after boot still hasn't been directly
 traced), but it meaningfully strengthens it with a real, confirmed call site rather than only
 analogy, and ties together two previously-separate threads from today's work.
+
+---
+
+## 2026-12-30 (minor correction: the value passed to the svc trampoline in boot-finalization is a boot-info-structure field, not literally the decompiled global name suggested — low-confidence link to "research configuration" walked back)
+
+Checked the raw instructions behind the previous entry's claim more carefully. The value handed
+to `FUN_fffffff01703aec8` (and from there into the `__bootcode` svc trampoline) is actually read
+from offset `0x68` of a local boot-info structure pointer (`x19`) obtained earlier in the boot
+sequence — not literally the same thing as the decompiled global name suggested at a glance.
+The earlier entry's core finding stands (these svc trampolines genuinely are called once, during
+normal boot finalization, not orphaned code), but the specific claim that this call is carrying
+the "research configuration" value specifically is walked back as unconfirmed — it would take
+tracing that whole boot-info structure's layout to say what offset `0x68` really holds, which
+hasn't been done. Noting this now rather than letting an unverified specific detail stand.
