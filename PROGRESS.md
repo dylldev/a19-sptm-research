@@ -7811,3 +7811,20 @@ time. This string is almost certainly only referenced from an assertion macro's 
 argument, which Ghidra's static analysis doesn't always resolve to a direct xref the way a
 direct call does. Not the same cause as the Swift blocker — a different, narrower tooling gap
 specific to this one lookup pattern. Noting it, not re-trying the identical approach again.
+
+---
+
+## 2026-12-30 (pmm_exclave VAS subsystem: explicit memory-range containment checks found, same rigorous pattern; background chained-fixup verification still running)
+
+Found pmm-server's VAS (virtual address space tracking) layer has explicit containment
+assertions — `"expect [free_addr, free_eaddr) to be superset of [addr, eaddr)"` — guarding
+against a freed or returned memory range not being fully covered by what was actually claimed
+free. This is exactly the kind of check that prevents a memory-range confusion bug. Consistent
+with every other subsystem checked today (SPTM, TXM, DART/NVMe/UAT/SART, pmm-server's frame and
+badge code): defensive, explicit, fail-closed by design. No flaw found in any of it today.
+
+The long-running background verification of the chained-fixup pointer decode (reading real
+bytes at the computed candidate address `0x8661c9c` in `sharedcache`, with the long-timeout
+settings this file needs) is still in progress as of this entry — Ghidra's own analysis of a
+21.9MB file takes several minutes even before answering one byte-read. Will report the real
+result, not a guess, once it returns.
