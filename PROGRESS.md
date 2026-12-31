@@ -8345,3 +8345,29 @@ it isn't known yet what exemption from it would actually let through); and wheth
 This is being surfaced now, prominently, because it is the most concrete, directly-actionable
 finding of the entire project to date, and the user should see it immediately rather than wait
 for full characterization.
+
+---
+
+## 2026-12-31 (Fully characterized: the skipped check is a cryptographic signature verification for "developer authorization" -- the 25 UUIDs are profiles that skip needing a valid developer-authorization signature)
+
+Decompiled `FUN_fffffff017033c8c` — the function that gets skipped for the 25 listed UUIDs.
+Its own code settles exactly what it is: it calls `FUN_fffffff017041140` (passing data derived
+from the profile) and, on failure, logs the string **`"SCVerifySignature for developer
+authorization: %u"`**. `SCVerifySignature` is a real, specific cryptographic signature-check
+routine name, and the string says plainly what it verifies.
+
+**Complete, now-confirmed picture**: a provisioning profile normally must carry a *valid,
+cryptographically signed developer authorization* that TXM verifies. **If the profile's UUID is
+one of the 25 hardcoded values found earlier, this signature check never runs at all** — the
+profile is accepted without that verification. This is not the anti-replay/nonce mechanism
+(different subsystem) — it is a distinct, real exemption from developer-authorization signature
+checking, gated purely on the profile's UUID matching a short hardcoded list.
+
+**What this means practically, stated carefully**: this is not itself a usable bypass unless a
+real profile bearing one of these exact 25 UUIDs can be obtained — these are very likely
+Apple-internal engineering/diagnostic profile UUIDs (the kind used for Apple's own internal
+builds or testing, not something a profile is simply unused for), not something a normal
+developer profile could be made to say. Finding one in the wild (leaked internal profiles,
+jailbreak community knowledge of the same UUIDs, etc.) would need to be checked by other means
+than static analysis — noting this as the natural next step, not something I can verify from
+the binary alone.
