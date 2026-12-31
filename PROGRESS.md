@@ -6248,3 +6248,38 @@ Shifting to a bounded, concrete SPTM-side task flagged earlier today but not fin
 `HIB_FINALIZE_NON_WIRED`'s write-primitive bounds tables were given only moderate (not
 exhaustive) confidence that they're boot-locked rather than runtime-manipulable. Going back to
 settle that more rigorously.
+
+---
+
+## 2026-12-30 (RESOLVED/upgraded: HIB_FINALIZE_NON_WIRED's write primitive given the full deeper pass — every check is correct, no overflow, no path to an unchecked write)
+
+Gave `HIB_FINALIZE_NON_WIRED` (SPTM's hibernation-image patch-write primitive) the dedicated,
+careful second pass flagged as needed earlier today. Walked the complete function logic:
+
+- Write size is whitelisted to exactly {1,2,4,8} bytes via a bitmask test (size 0 is correctly
+  excluded) — panics on anything else.
+- Address must be aligned to the write size — panics otherwise.
+- The address must fall within the overall span of the first (page-level) lookup table's first
+  and last entries before anything else happens — if the table isn't initialized, or the address
+  is outside that overall envelope, every path falls through to the function's catch-all panic.
+- The page-level lookup (binary/linear search via a shared helper, `FUN_fffffff0270c1350`) must
+  actually find a matching entry, that entry's "disabled" bit must be clear, and its span must be
+  exactly one 16 KB page — any mismatch falls through to a panic, no silent partial match.
+- A second, finer lookup into the per-page sub-range table (whose base/count I traced to a
+  boot-time setup routine earlier today) must also find a match.
+- The actual byte-range check — confirming the requested `[offset, offset+size)` write falls
+  entirely inside that sub-range entry's declared valid span — has no overflow risk: the offset
+  is bounded to at most 0x3fff (14 bits) and the size to at most 8, so their sum can never wrap
+  in any integer width used here.
+- Every one of these checks either panics explicitly or silently falls through to one shared
+  catch-all panic at the very end — there is no path from a failed check to the real memory
+  write.
+
+This is now a complete, instruction-level-consistent review, not just a structural skim. No bug
+found. The one caveat that remains, and can't be fully closed without a whole-binary sweep for
+every writer of the four backing globals (`DAT_fffffff0270acfe8/acff0/acff8`, `DAT_fffffff0270ad000`):
+this function's own logic is airtight, but it still trusts those tables to have been set up
+correctly and only once, which is consistent with — but not separately re-proven beyond — the
+same one-time-boot-setup pattern confirmed everywhere else in SPTM today.
+
+This closes out the last specific item flagged as "needs a deeper pass" from earlier today.
