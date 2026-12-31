@@ -7607,3 +7607,36 @@ against multiple call sites) that deserves dedicated time, not a guess squeezed 
 session. Recording this as the honest edge of what today's pmm_exclave work established: real
 code, real bounds checks, nothing wrong spotted, but a deeper audit needs proper structure
 recovery first.
+
+---
+
+## 2026-12-30 (END OF DAY, Exclaves/Swift thread: real methodological limitation found -- Ghidra's standard string/procedure xref analysis does not resolve references in this project's Swift-heavy Exclaves binaries, unlike the C-based SPTM/TXM/iBoot work earlier today)
+
+Final attempt today on the upcall-handler dispatch logic: after finally getting `sharedcache`
+fully analyzed (first attempt timed out at 330s; succeeded on retry with
+`REA_GHIDRA_STARTUP_TIMEOUT_MS=900000` and `GHIDRA_HEADLESS_MAXMEM=4G` — noting these settings
+for next session, since this file needs them), found the real, named symbols:
+`MemoryUpcallsMethods`, `MemoryUpcallsHandlerContext`, `MemoryUpcallsPrivateHandler`,
+`MemoryUpcallsDecoder`, and their mangled Swift equivalents in the `XnuProxyComponents` module.
+**But xref lookups on every one of these came back empty** (`[]` or `None`), and searching
+`roottask` for xrefs to the `exclaves_xrt_runflags` boot-arg regex strings found earlier also
+came back empty.
+
+**This is a real, now-consistent pattern, not a one-off**: Swift's compact relative-pointer
+metadata format (confirmed as the specific cause earlier today, when the Swift-conformance
+decoder reported "unmapped or ambiguous metadata pointer" on all 861 entries) means Ghidra's
+default static-analysis xref engine, which works by resolving absolute pointer loads, simply
+doesn't see most of the real references in this Swift-heavy code. This isn't specific to one
+function — it's blocked every attempt to go from "found the string/symbol name" to "found the
+code that uses it" in both `roottask` and `sharedcache` today. The SPTM/TXM/iBoot work earlier
+today never hit this because those are plain C binaries with ordinary absolute-pointer xrefs.
+
+**What this means for next session, concretely**: don't keep retrying the same xref-based
+approach on Exclaves Swift code — it has a real, identified cause and isn't going to start
+working. The right next tools are either (a) REA's dedicated Swift/dispatch-metadata inspector
+run with the image properly contextualized (today's run decoded conformances but still couldn't
+resolve the relative pointers — may need the binary's DYLD chained-fixups/relocation info
+applied, which REA may handle differently with different options not yet tried), or (b) a
+different reverse-engineering tool built specifically for Swift ABI metadata. Also worth trying
+next: Ghidra's own Swift analyzer extension if REA exposes it, or manually resolving a handful
+of relative pointers by hand from the raw bytes to prove the technique before scaling it up.
