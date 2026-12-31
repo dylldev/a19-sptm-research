@@ -5767,3 +5767,39 @@ Continuing the TXM sweep: next, finding and auditing the real implementation beh
 manifest-verification path (its actual security-critical surface, analogous to SPTM's RETYPE/
 MAP_PAGE), since the `_txm_runtime_*` group just reviewed turned out to be inert diagnostics
 scaffolding, not security-critical code itself.
+
+---
+
+## 2026-12-30 (TXM: traced the real Image4 signature-verification dispatcher down to its crypto call, raw-instruction-confirmed, no bypass found)
+
+Followed TXM's manifest-evaluation path from the top ("starting signature and identity
+evaluation" log line) down three levels to the actual verification dispatcher
+(`FUN_fffffff01707856c`). Pulled the full raw disassembly rather than trusting the decompile
+alone, since Ghidra flagged several register values here as imprecisely tracked
+(`extraout_x8`/`extraout_x9`/`in_ZR` artifacts) — today's established discipline, confirmed
+worth it again.
+
+What it actually does, instruction-by-instruction: checks all four of its arguments (a context
+pointer, a second pointer, a length, and a function-pointer-holding struct) for null before
+using any of them; checks the provided hash length is at most 48 bytes (0x30, a SHA-384 digest
+size) and errors out otherwise; if a required engine-context field is null, returns a distinct
+error code (1) rather than silently succeeding; and the actual cryptographic signature check is
+invoked through `blraa x9, x17` — a **PAC-authenticated indirect call**, meaning the function
+pointer being called has to carry a valid hardware-checked cryptographic signature itself, or
+the CPU faults before the call can even happen. That pointer comes from the caller-supplied
+context, so this is real protection against a corrupted or attacker-redirected verification
+routine, not just an assumption. Every path that can report "verification succeeded" goes
+through that authenticated call; every other path returns a distinct nonzero error code. No
+missing check, no short-circuit success, no bypass found in this function.
+
+The function is wrapped in a genuine stack-canary check (save on entry, compare on exit via
+`FUN_fffffff01704be34`, panic via `FUN_fffffff017040cf8` on mismatch), consistent with
+defense-in-depth given it processes attacker-influenced manifest data.
+
+This doesn't clear the whole Image4 manifest-verification surface — the real cryptographic
+comparison itself happens inside the PAC-authenticated callback, which is a hardware/algorithm-
+specific crypto driver outside the scope of a software logic review — but the dispatcher that
+decides whether that check ran and whether its result is trusted is solid. Next: look at how the
+manifest's policy-tag parsing (the `rpnh`/`vnum`/`EPRO`/`ESEC` nonce and anti-replay policy
+checks logged earlier) feeds into this — that parsing step, not this already-reviewed dispatcher,
+is the more likely place for a logic bug that lets an old or wrong manifest look valid.
