@@ -8079,3 +8079,29 @@ is now a known address to xref — being plain ASCII in a plain data section, no
 this should resolve with normal xrefs where the Swift stuff didn't) and trace forward from there
 to the actual dispatch entry point, which should lead directly to the Tightbeam VT table slot
 serving `MemoryUpcallsPrivateHandler`.
+
+---
+
+## 2026-12-30 (Tracing xnuproxy_upcalls's binding code: not reachable with today's quick methods; honest checkpoint on the whole Exclaves/upcalls thread before returning to the core SPTM/TXM bypass question)
+
+Tried to trace what references the `xnuproxy_upcalls` string (plain ASCII, so hoped normal
+xrefs would work where Swift metadata didn't): Ghidra's xref tool hit the same repeated
+cold-start cost on this 21.9MB file and timed out before finishing; a direct raw-pointer byte
+scan of the whole file found no absolute 8-byte pointer anywhere pointing at this string's
+address, meaning the reference (if any) is built at runtime via PC-relative instructions
+(`adrp`/`add`), which needs real instruction-level disassembly to find, not a quick scan.
+Stopping this one exact sub-trace here rather than burning more time on a slow tool path.
+
+**Honest checkpoint on today's whole Exclaves/upcalls investigation**: this was a large,
+genuinely new area opened today (not touched before this session) and it produced real,
+verified technical yield — a working Swift-conformance decode method, the real Tightbeam
+dispatch-table structure, and Apple's actual, complete endpoint-name registry for this build,
+including the specific `xnuproxy_upcalls` channel. It did **not** produce a line-by-line
+security audit of the actual `MemoryUpcallsPrivateHandler` implementation — that specific
+function's code was never reached. This is being stated plainly so it isn't mistaken for more
+than it is. Also, and importantly: **nothing found in this entire Exclaves thread bears
+directly on the project's core question** (an SPTM/TXM bypass building on the user's Terminus
+kernel-R/W exploit) — Exclaves is a separate, adjacent secure-execution environment, not SPTM or
+TXM themselves. Returning focus now to the core SPTM/TXM threads that are still open from
+earlier in this project, since today's Exclaves work, while a genuine new capability, was a
+tangent relative to the project's actual goal.
