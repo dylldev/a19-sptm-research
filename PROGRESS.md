@@ -6371,3 +6371,36 @@ honestly closed (unresolved, well-documented) the "mix-and-match" environment-ca
 Apple's own documented research-fuse-gating confirmed correct elsewhere in TXM along the way; and
 opened a brand-new area, TXM's thread/stack management, with its top-level gating confirmed sound
 and its parameter-copy step identified as the next thing to check.
+
+---
+
+## 2026-12-30 (thread-management: found the real mode-transition mechanism and the readiness gate, but Ghidra's decompile gets unreliable past a certain depth — honest stopping point)
+
+Pushed further into TXM's thread/stack-management chain. Two concrete findings:
+
+1. The function called right after parameters are copied in (`FUN_fffffff017084244` and three
+   sibling functions nearby) are not ordinary subroutines — they're thin wrappers around a real
+   hardware supervisor call (`svc #0`), each with a different magic value loaded into register
+   x16 first. This is the actual mechanism that hands control to a different execution context —
+   plausibly the four thread-lifecycle operations (create/resume/suspend/destroy) matching the
+   subsystem's documented panic strings. Each one is gated by a flag byte check before the `svc`
+   fires; if the flag is set, the hardware call is skipped entirely.
+
+2. The "is this subsystem ready" flag I found being set at the end of the parameter-copy function
+   does get read elsewhere, with a proper `tbz` (test-bit-and-branch) gate before anything uses
+   it — but tracing that specific call did not lead to the "already in use" / "cannot be resumed"
+   checks as hoped; it turned out to be TXM's generic physical-address-translation helper (the
+   same kind of table lookup used throughout the whole binary for turning one kind of address into
+   another), not thread-lifecycle-specific logic. A dead end for this specific question, though it
+   confirms the readiness flag is checked correctly wherever it's used.
+
+Tried to find the other two documented panic strings directly ("thread stack is already in use",
+"thread stack cannot be resumed") but neither has any direct code reference in the binary —
+consistent with TXM's panic convention using numeric message-ID lookups rather than direct string
+pointers (the same pattern already seen in SPTM's own panic function), meaning finding their real
+check sites needs the panic-message-ID table mapped first, not a plain string xref.
+
+This is a reasonable stopping point for today on this thread: the mode-transition mechanism
+(`svc` with magic x16 values) is a genuinely interesting, newly-identified piece of TXM's design,
+but connecting it fully to the two remaining documented failure cases needs the panic-ID table
+mapped first — a clean, well-defined next step rather than an open-ended one.
