@@ -5947,3 +5947,30 @@ Combined with today's completed SPTM sweep, both monitors' main security-critica
 now had a first, careful pass; the genuinely open items remain the same three named earlier
 (SPTM's null-handler reachability, the still-unlocated SPTM per-call dispatcher, and the
 TXM `_txm_runtime_*`/other-handler-table pieces not yet individually walked).
+
+---
+
+## 2026-12-30 (RESOLVED: all 12 of TXM's _txm_runtime_* exports confirmed dead in this build, nonce functions included)
+
+Finished checking the remaining 9 `_txm_runtime_*` exported stubs (the first 3 were checked
+earlier today). Every single one of all 12 — `_txm_runtime_log`, `_txm_runtime_log_handle`,
+`_txm_runtime_get_identifier_bool/uint32/uint64/digest/cstr`, `_txm_runtime_alloc_type`,
+`_txm_runtime_dealloc_type`, and — importantly, since these are the security-sensitive ones —
+`_txm_runtime_set_nonce`, `_txm_runtime_roll_nonce`, `_txm_runtime_copy_nonce` — is the identical
+1-instruction tail-call into the same "panic: function should never be called" trampoline.
+
+This whole export group is entirely dead in this release build, nonce manipulation included.
+Given how extensively nonce handling shows up elsewhere in TXM's strings (the
+`com.apple.private.img4.nonce.*` entitlement family, "nonce digest too large for TXM", etc.),
+this group is most likely scaffolding for a different internal module-loading mechanism (other
+TXM-hosted modules besides Image4, or a future/retired API) rather than the actual path Image4
+uses for its own nonce handling in this build — Image4's real nonce logic must live somewhere
+else, not reviewed yet. This closes out the `_txm_runtime_*` table completely as "entirely
+pruned, wired to an explicit panic, not a silent null" — the second piece of concrete (non-
+analogy) evidence for today's SPTM null-handler question, now fully confirmed rather than just
+sampled.
+
+Next: look for Image4's actual nonce-handling implementation (the real code behind the
+`com.apple.private.img4.nonce.*` entitlement checks), since that's a genuinely live, security-
+critical surface still unreviewed, and nonce/anti-replay logic is one of the more common places
+for this exact class of bug.
