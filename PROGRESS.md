@@ -7733,3 +7733,31 @@ format — reserved/auth bits, diversity, key, 32-bit target with image base), (
 resolve all 868 `protocol_target` values and filter for the one matching the handler protocol's
 own address (findable via the `$s18XnuProxyComponents27MemoryUpcallsPrivateHandlerP` symbol's
 own location). Both steps are concrete, not open-ended guessing.
+
+---
+
+## 2026-12-30 (attempted arm64e chained-fixup decoding on one protocol_target value, inconclusive -- logging honestly rather than asserting a result I couldn't verify)
+
+Tried step (1) of the plan from the previous entry: decode `0x800dae8600661c9c` as a standard
+arm64e authenticated chained-fixup pointer (auth bit at bit 63, 32-bit target offset in the low
+bits) and add it to `sharedcache`'s real `__TEXT` segment base (confirmed from the Mach-O
+segment table itself: `0x7ffc000`, not guessed). That gives a candidate address of
+`0x8661c9c`. Tried reading bytes there to check whether it looks like a real Swift protocol
+descriptor — **the read came back empty/unmapped**, meaning either my bit-layout assumption for
+this pointer format is wrong, or this value encodes something other than a plain rebase (chained
+fixups have multiple sub-formats — rebase vs. bind, and bind entries index into a separate
+symbol table rather than encoding an offset directly). I was not able to confirm this decode
+worked, so recording it honestly as attempted-and-inconclusive rather than claiming success.
+Correctly distinguishing arm64e chained-fixup rebase vs. bind entries (and, for binds, resolving
+through the chained-import table) is more involved than one sitting can safely get right
+without the chance of reporting an address as "the protocol" when it's actually garbage —
+exactly the kind of invented value this project's own ground-truth rule says not to produce.
+
+This specific micro-task (resolving `protocol_target` chained-fixup pointers) is now flagged as
+needing either a dedicated chained-fixups decoder (not something to hand-roll further here) or
+abandoning the "search by protocol" approach in favor of a different one: scanning `sharedcache`
+directly for the `MemoryUpcallsPrivateHandler` protocol descriptor's own address (locatable via
+its mangled-name symbol, which does have a findable location) and then searching the whole
+conformance table for any `protocol_target`'s *file-offset-local* bytes that, before chained-
+fixup decoding, still share recognizable structure with that location — a different, perhaps
+more tractable angle for next session.
