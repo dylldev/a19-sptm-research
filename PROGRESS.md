@@ -6283,3 +6283,31 @@ correctly and only once, which is consistent with — but not separately re-prov
 same one-time-boot-setup pattern confirmed everywhere else in SPTM today.
 
 This closes out the last specific item flagged as "needs a deeper pass" from earlier today.
+
+---
+
+## 2026-12-30 (mix-and-match callback: confirmed it's one of many identical templated "environment query" slots, registration site still not found; formally closing this thread for today)
+
+Traced from Image4's actual module-initialization entry point (`FUN_fffffff01706f87c`, found via
+its "/chosen" setup error strings) forward into its environment/context setup routine
+(`FUN_fffffff017072980`). Found that `FUN_fffffff0170720cc` (the mix-and-match callback
+dispatcher) is not unique — it's one of at least three near-identical templated wrappers
+(confirmed two siblings at context offsets `+0x90` and `+0xf8`, versus mix-and-match's `+0x30`),
+each following the exact same pattern: null-check the slot (return a safe default if unset),
+PAC-protected tail call through it otherwise. This confirms the "environment query" mechanism is
+a generic, repeated table of named callback slots, not something built specifically, or oddly,
+for mix-and-match.
+
+Did not find where any of these slots — mix-and-match's `+0x30` included — actually get their
+real function pointers written. The registration calls inside `FUN_fffffff017072980` all target
+different local buffers (`local_8c`, `local_8d`, `local_88`, `local_50`) that don't obviously
+correspond to the `+0x30`/`+0x90`/`+0xf8` context offsets directly, suggesting the real wiring
+happens either further back (outside Image4's own init, in shared TXM platform/boot code) or
+through an indirection this pass didn't uncover.
+
+Formally closing this specific thread for today after three tracing attempts (fuse-check
+function — wrong lead, corrected; direct-write search — false positive; module-init forward
+trace — confirmed the pattern but not the registration site). This is still the most concrete,
+well-scoped lead for continuing this research, and is recorded precisely enough (the `+0x30`
+offset, the template shape, and where its init function lives) that a future session should be
+able to pick it up without repeating today's exploration.
