@@ -5856,3 +5856,23 @@ items, every SPTM function ID with real code and every shared core it uses has n
 to a consistent standard. Continuing into TXM's shared policy-lookup engine
 (`FUN_fffffff017070ed4`) next, since that's the piece several of today's TXM anti-replay policy
 checks (`rpnh`, `vnum`, and likely `EPRO`/`ESEC`) all funnel through.
+
+---
+
+## 2026-12-30 (TXM: the shared anti-replay policy dispatcher is a correctly-bounded jump table; "no policy configured" is an explicit, logged, intentional pass-through, not a silent bypass)
+
+`FUN_fffffff017070ed4` (the engine `rpnh` and other anti-replay policy checks funnel through)
+turned out to be a straightforward jump-table dispatcher over 15 policy-type handlers. Its input
+is bounds-checked (`param_1` must be 1–15) before being used to index the table; a value outside
+that range returns a distinct error code rather than jumping anywhere; a value of exactly 0 is
+the explicit, openly-logged "no policy configured for this manifest" case, which returns success
+(0) by design — matching Apple's Image4 format allowing some manifests to omit a given anti-
+replay policy, not a hidden "skip the check" path. No bug found in the dispatcher itself; the
+real logic lives in the 15 individual policy-type handlers behind the table, not yet
+individually reviewed.
+
+Given the user's note that a real, proven bypass exists somewhere in this area (method
+undisclosed), and that a version/rollback check is a classically fruitful place for this class of
+bug, picking the most promising single handler to check next: whichever of the 15 implements the
+`vnum` (manifest-version) policy referenced in the earlier log strings, since a version-check
+bypass is exactly the kind of flaw that would match "a confirmed bypass... they proved it."
