@@ -5477,3 +5477,13 @@ Confirmed `UPDATE_DISJOINT`'s real handler (`FUN_fffffff0271101f8`) via the disp
 method. It is a zero-validation passthrough directly into the shared core routine
 (`FUN_fffffff02710f34c`) already reviewed for `UNMAP_TABLE` (null-callback rejection, type-class
 consistency, overflow-safe count checks). Inherits that already-confirmed safety. No bug found.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_GUEST_STAGE1_TLBOP: confirms overflow/underflow-checked refcounting around a guest stage-1 TLB invalidation; no bug)
+
+Confirmed `GUEST_STAGE1_TLBOP`'s real handler (`FUN_fffffff0271145fc`) via the dispatch-table-
+triple method. It validates the target FTE's type-class, bumps a dedicated refcount (capped at
+`0x80a`, panicking as a genuine overflow guard if exceeded) before performing the actual TLB
+invalidation through a shared helper, then decrements it again afterward with an underflow guard,
+and follows the same correct release-cascade discipline seen throughout today. No bug found.
