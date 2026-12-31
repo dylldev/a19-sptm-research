@@ -6339,3 +6339,35 @@ those four unreviewed helper calls) hasn't been looked at yet. This is a solid n
 continued work: a reachable entry point, genuinely different in kind from everything reviewed
 today (Image4 trust evaluation, SPTM's page-table operations), that hasn't had any pass at all
 until now.
+
+---
+
+## 2026-12-30 (thread-management: identified the create-thread parameter-copy step, no check logic visible yet — next step for a future session)
+
+Followed one level deeper into TXM's thread-launch helper chain: `FUN_fffffff017084060` (called
+from `FUN_fffffff017080000`, itself called from the "entry" function found earlier) takes a
+caller-supplied parameter block and copies roughly 30 fields out of it into a set of fixed global
+variables, with the number of fields actually copied depending on a leading count/version value
+in the block (fields beyond what that count says are present are left alone) — this looks like
+unpacking a versioned "thread creation parameters" structure (register state, stack info,
+entry point, etc.) into TXM's current-thread-context globals, finishing with a `DAT...=1` "ready"
+flag. No bounds/validation check is visible in this specific function — it trusts the count field
+and the caller's block layout entirely; whether that's safe depends on what validates the count
+and the block's origin before this is reached, which hasn't been examined yet.
+
+Pausing the thread-management thread here for today, with a clear next step recorded: check
+where this parameter block actually originates (presumably from the top-level `entry` function's
+own single pointer argument, which needs to be confirmed as coming only from a trusted XNU-side
+caller, not something a lower-privilege actor could shape), and look at the two other documented
+panic strings for this subsystem ("thread stack is already in use" and "thread stack cannot be
+resumed") to find where their checks live.
+
+Summary of today's session: closed out all previously-open SPTM items (HIB_FINALIZE_NON_WIRED,
+LOCKDOWN, SET_SHARED_REGION, SPTM_TAG_PAPT_MULTIPAGE); completed a first full pass of TXM's
+Image4 trust-evaluation pipeline (signature verification, vnum anti-rollback, EPRO/ESEC, satellite
+exemption) with no confirmed bypass; found and closed the `_txm_runtime_*` dead-export question
+and confirmed the real (live) nonce-digest-set function's write-once guard; opened and then
+honestly closed (unresolved, well-documented) the "mix-and-match" environment-callback lead,
+Apple's own documented research-fuse-gating confirmed correct elsewhere in TXM along the way; and
+opened a brand-new area, TXM's thread/stack management, with its top-level gating confirmed sound
+and its parameter-copy step identified as the next thing to check.
