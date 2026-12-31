@@ -8707,3 +8707,22 @@ Continuing through the remaining ~145 names.
 
 Roughly 16 of 158 operations now matched or reasonably attributed. Continuing through the
 remaining names.
+
+---
+
+## 2026-12-31 (7 more operations matched, bringing the running total to roughly 23 of 158)
+
+- `sptm_map_table` → `0xfffffff02710d184`
+- `sptm_tag_papt_multipage` → `0xfffffff027114ca4` (same table entry as `sptm_tag_op`, confirming
+  they are one combined handler — consistent with the naming)
+- `sptm_untag_papt_multipage` → `0xfffffff0271154d4` (a separate entry from tag, as expected)
+- `sptm_update_disjoint_multipage` → `0xfffffff027111258` (same entry as `sptm_update_papt`
+  matched earlier — another plausible combined handler)
+- `sptm_register_xnu_exc_return` → `0xfffffff027103228`
+- `sptm_register_cpu` → `0xfffffff0270ce544`
+- `sptm_resume_cpu` → `0xfffffff0270d2334`
+
+Roughly 23 of 158 public SPTM operations now attributed to real names. Continuing through the
+remaining ~133 (the `sptm_t8110dart_*` DART operations, `sptm_uat_*` UAT/GPU-page operations,
+`sptm_hib_*` hibernation operations, and the IO-filter/cputrace groups are the largest remaining
+clusters).
