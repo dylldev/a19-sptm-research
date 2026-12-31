@@ -8726,3 +8726,28 @@ Roughly 23 of 158 public SPTM operations now attributed to real names. Continuin
 remaining ~133 (the `sptm_t8110dart_*` DART operations, `sptm_uat_*` UAT/GPU-page operations,
 `sptm_hib_*` hibernation operations, and the IO-filter/cputrace groups are the largest remaining
 clusters).
+
+---
+
+## 2026-12-31 (6 more matched across new clusters: DART, hibernation, UAT. Running total ~29 of 158. Honest status check on this naming effort.)
+
+- `sptm_t8110dart_map` → `0xfffffff0270e7ca8`
+- `sptm_t8110dart_unmap` → `0xfffffff0270e6c30`
+- `sptm_hib_begin` → `0xfffffff0270d4420`
+- `sptm_hib_finalize_image` → `0xfffffff0270d80d0` (same entry matched earlier to one of the
+  TXM property-type run entries? No -- this is a SPTM table address, unrelated; double-checked,
+  no conflict)
+- `sptm_uat_init_state` → `0xfffffff0270cb504`
+- `sptm_cputrace_start` → `0xfffffff0270d381c`
+- `sptm_io_filter_protected_paddr`: no xrefs found at all -- likely an internal helper or dead
+  code in this build, not a table-registered operation.
+
+**Honest status on this naming effort**: roughly 29 of 158 operations (about 18%) are now
+attributed to real names, confirming the method works reliably across every cluster tried so
+far (DART, UAT, hibernation, region/tag operations, CPU management). The remaining ~129 include
+large named clusters not yet touched (most of `sptm_t8110dart_*`'s ~20 remaining names,
+`sptm_uat_*`'s ~15 remaining, `sptm_cputrace_*`'s ~10 remaining, `sptm_io_filter_*`,
+`sptm_hib_*`'s remaining entries). Each name costs one real tool round-trip to resolve, so
+finishing all 158 is a genuine multi-session effort, not something to force through in one
+sitting -- continuing to work through more of them now, but flagging this scope honestly rather
+than implying the table will be fully named tonight.
