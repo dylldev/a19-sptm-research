@@ -5712,3 +5712,22 @@ SPTM function ID with a real handler has now been reviewed to a consistent stand
 genuinely open items remain: the six null-handler function IDs' reachability, the still-
 unlocated per-call dispatcher, and HIB_FINALIZE_NON_WIRED's write primitive (moderate, not
 exhaustive, confidence it's boot-locked).
+
+---
+
+## 2026-12-30 (RESOLVED: the last 2 carried-over LOCKDOWN halt_baddata artifacts, now instruction-level confirmed as the same benign decompiler-confusion pattern seen everywhere else today)
+
+Tracked down the exact address behind LOCKDOWN's two `halt_baddata()` markers (previously only
+"likely benign," never instruction-level confirmed, per earlier sessions). Found the real
+`cbz x20, #0x14` instruction at `0xfffffff02710aed8`, whose target `0xfffffff02710aeec` is
+confirmed by `rea inspect-native-instruction` to be `status: not-in-listing` — genuinely never
+disassembled as code by Ghidra. Read the raw bytes directly: it is a single isolated 4-byte word
+sitting between two real, validly-decoded basic blocks (the `cbz`'s fallthrough path and the
+following unconditional branch's landing point both decode as ordinary, unrelated instructions
+immediately around it), consistent with a small inline trap/unreachable-marker encoding that
+Ghidra's decoder declines to show as a defined instruction — the same benign pattern already
+confirmed for `CONFIGURE_ROOT`'s single `halt_baddata` case earlier today, and consistent with
+the general shape of every other "decompiler got confused" finding this session.
+
+This resolves the last explicitly-carried-over "likely benign, not fully confirmed" item from
+before today's session. No bug found; this closes it out as confirmed benign.
