@@ -5503,3 +5503,20 @@ performing the real stage-2 TLB invalidation. No bug found.
 This completes individual review of all `GUEST_*` function IDs except the already-reviewed
 `GUEST_VA_TO_IPA`, `GUEST_DISPATCH`, and the still-null `GUEST_EXIT`. Continuing the sweep with
 the remaining `HIB_*` and `SPTM_TAG/SERIAL_*` operations.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_HIB_VERIFY_HASH_NON_WIRED: confirms the same state-guard discipline as HIB_BEGIN plus an extra global-corruption canary check; no bug)
+
+Confirmed `HIB_VERIFY_HASH_NON_WIRED`'s real handler (`FUN_fffffff0270d853c`) via the dispatch-
+table-triple method. Shares `HIB_BEGIN`'s feature-flag and state-guard discipline (requires the
+exact expected prior state, transitions through a temporary value, restores an explicit state
+afterward), additionally requires the hibernation SHA context to be in the exact expected state,
+computes a digest via an indirect call through a validated context structure, and compares it via
+a dedicated routine. Notably also saves a specific global value on entry and re-checks it is
+unchanged on exit, calling a dedicated handler if it was modified during execution — a corruption-
+detection canary pattern not seen in other reviewed functions today. The hash-comparison routine
+itself (`FUN_fffffff0270d6374`) was not independently audited for timing-safety in this pass; that
+remains a minor open item for a future deeper look, though SPTM's hash check here is validating
+firmware-controlled hibernation-image integrity rather than a secret, so timing side-channels are
+unlikely to be meaningful here. No bug found.
