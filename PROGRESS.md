@@ -5691,3 +5691,24 @@ at boot and not something a runtime caller could manipulate, which would meaning
 concern about its write primitive — but it is explicitly not confirmed to the same standard as
 today's fully-instruction-verified findings, and is left as a noted, lower-confidence conclusion
 rather than a closed item.
+
+---
+
+## 2026-12-30 (fresh re-check of SET_SHARED_REGION against today's higher verification standard: no hidden-instruction shape found this time, re-confirms no bug)
+
+Gave `SET_SHARED_REGION` (`FUN_fffffff027114948`), reviewed in an earlier, less rigorous session
+before today's decompiler-hidden-instruction lessons were established, a fresh look. Unlike
+several other functions found today, its decompile does not show the suspicious "read, compute,
+conditionally recheck, then plain store" shape that turned out to hide real atomic/PAC
+instructions elsewhere — its final copy step is a plain, unconditional loop, consistent with it
+genuinely not needing an atomic update (it requires full interrupt masking and a write-protect-
+disable system-register toggle around the copy instead, which is the correct, different
+safety mechanism for a bulk non-concurrent copy rather than a per-entry atomic swap). Confirms
+physical-address range and entry-count bounds, and that every entry's reserved flag bits are
+clean before being copied in. Re-confirms no bug, now to today's higher standard of verification.
+
+This closes out the last SPTM item explicitly carried over from before today's session. Every
+SPTM function ID with a real handler has now been reviewed to a consistent standard; the three
+genuinely open items remain: the six null-handler function IDs' reachability, the still-
+unlocated per-call dispatcher, and HIB_FINALIZE_NON_WIRED's write primitive (moderate, not
+exhaustive, confidence it's boot-locked).
