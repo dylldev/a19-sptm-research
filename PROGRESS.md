@@ -5325,3 +5325,17 @@ HIB_FINALIZE_NON_WIRED, SPTM_TAG_PAPT_MULTIPAGE, SPTM_UNTAG_PAPT_MULTIPAGE, SET_
 (pre-session), CONDEMN_LEAF_TABLE, UNCONDEMN_LEAF_TABLE, SPTM_SERIAL_PUTC, SPTM_SERIAL_DISABLE,
 OUTPUT_AREA`, and still locating the real top-level per-call dispatcher to resolve the
 `IOFILTER_PROTECTED_WRITE`/`GUEST_EXIT` null-handler reachability question.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_CONDEMN_LEAF_TABLE: confirms it shares SURT_FREE's already-audited core logic via a mode-flag parameter; no bug)
+
+Confirmed `CONDEMN_LEAF_TABLE`'s real handler (`FUN_fffffff02710e9f0`) via the dispatch-table-
+triple method. Initially this handler address looked suspiciously close to `BATCH_SIGN_USER_
+POINTER`'s handler address (12 bytes apart) — double-checked by decompiling it directly rather
+than assuming a misread, and confirmed it is a genuinely distinct, correctly-resolved 2-
+instruction thin wrapper. It calls the exact same shared core routine already fully reviewed for
+`SURT_FREE` (`FUN_fffffff02710e4c0`), differing only in a mode-flag argument (`0` here vs. `1` for
+`SURT_FREE`) that the core routine uses to select between its "free" and "condemn" release-type
+checks. Since that core routine's TOCTOU safety and all-or-nothing rollback behavior were already
+independently confirmed, this inherits that same safety. No bug found.
