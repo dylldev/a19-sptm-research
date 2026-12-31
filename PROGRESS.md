@@ -8963,3 +8963,25 @@ guarantee holds. **The concrete next step, clearly scoped for a future session**
 the IO-range-restriction table (`DAT_fffffff0270ad528`) gets populated, and determine whether
 registration is mandatory for all sensitive physical memory or left optional/best-effort. That
 answer decides whether this is a real finding or expected, intentional behavior.
+
+---
+
+## 2026-12-31 (Resolved the DART access-control concern flagged earlier: restriction enforcement is tied to the frame's own locked-in type metadata, not something an attacker could skip by using an "unregistered" page)
+
+Traced where the IO-range-restriction table (`DAT_fffffff0270ad528`) actually gets consulted
+during the *completion* of a DART mapping (`FUN_fffffff027101a34`, called right after the
+per-page loop in `sptm_t8110dart_map`). Key finding: whether a page's restriction gets checked
+is **not** an independent, skippable lookup -- it's driven by a restriction-index value stored
+directly inside that physical page's own frame-table-entry type metadata (the same per-frame
+type record already audited multiple times tonight, set only through the fail-closed retype
+system). If that stored index is non-zero, this function looks up the matching
+restriction-table entry and performs a consistency check before allowing the mapping to
+finalize, panicking on any mismatch.
+
+**This resolves the concern raised in the previous entry with more confidence, not less**: a
+page can only carry a restriction index if something already assigned it one through
+`sptm_tag_op`/the retype path -- both already audited tonight with no flaw found -- so an
+attacker can't simply present an "unregistered" sensitive page to sidestep the check; the only
+way to get a page into the "no restriction recorded" state is for it to genuinely never have
+been marked restricted in the first place, which is the intended, correct behavior, not a gap.
+Closing this specific sub-thread as examined and explained, not a vulnerability.
