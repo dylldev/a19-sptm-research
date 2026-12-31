@@ -9639,3 +9639,31 @@ such a check exists and is sound, this closes cleanly like everything else tonig
 missing or weak, that would be the first genuinely new, real finding of this kind in the whole
 project. This is flagged as the clear priority for whoever continues this research next,
 precisely because of its size (not something to rush through in the remaining time tonight).
+
+---
+
+## 2026-12-31 (Hibernate-restore follow-up: no generation/counter/nonce/key-related terms anywhere in the function's decompiled text; traced the HMAC setup one hop and found only an algorithm descriptor, not key material -- honest checkpoint on where the freshness-binding question actually lives)
+
+Searched the full ~76,000-character decompiled text of the hibernate-restore function from the
+last entry for every plausible replay-protection term (`generation`, `counter`, `monotonic`,
+`epoch`, `sequence`, `nonce`, `rollback`, `stale`, `uuid`, `timestamp`, `version`, `wake`,
+`mismatch`) -- none appear anywhere. That's expected, since the decompiler strips real variable
+names, but it does confirm the function reads as pure content-integrity checking (does the data
+match its stored HMAC) with nothing that names a freshness concept explicitly in what survived
+decompilation.
+
+Traced the one HMAC-context setup call used for the "handoff" HMAC (`FUN_fffffff0270c7250`):
+it returns a fixed global address (`&DAT_fffffff02701c080`), which is almost certainly an
+**algorithm descriptor** (which hash/MAC construction to use), not the key material itself --
+tagging data (`"HOFF"`) then gets fed into the context afterward through a separate update
+call. The real key the HMAC is computed with is not yet located.
+
+**Honest, precise statement of what's actually unresolved, not a guess either way**: the
+legitimate, standard way Apple would prevent an old-but-valid hibernate image from being resumed
+is for the HMAC key itself to be derived fresh each boot (e.g., sealed to current boot-session
+state), so an old image's otherwise-correct HMAC simply fails to verify against a new session's
+key -- rather than an explicit counter check inside this function. Whether that is actually how
+it works here has not been confirmed; finding where this HMAC's key material actually comes
+from (trace backward from the context buffer at `lVar28+0x698`/`0x640`, likely set up earlier in
+boot, outside this specific function) is the precise, bounded next step for whoever picks up
+this specific lead.
