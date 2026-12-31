@@ -7264,3 +7264,30 @@ same way `sptm_t8110dart_map` does. Given everything found about domain-restrict
 tables elsewhere in this project, there's a real chance XNU's table simply doesn't include a
 bypass-configuration entry at all — which would close this without even needing to check
 re-validation — but that hasn't been directly confirmed yet.
+
+---
+
+## 2026-12-30 (SmartIO/DART bypass-mode thread closes cleanly: bypass mode is boot-time-only, device-tree-driven, with no runtime toggle function found, and SPTM actively verifies hardware state against a trusted shadow copy afterward)
+
+Searched every "bypass"-related string in SPTM (13 total) to settle the precise open question
+from the last entry: can a SID be switched into DMA bypass mode (full untranslated physical
+memory access) by any runtime-callable function, or only at boot? All 13 fall into exactly two
+categories: **bootstrap-time validation** (`t8110dart_bootstrap_sids`, checked once while
+parsing the device tree's SID configuration — "Invalid SID (%u) configured as bypass") and
+**post-boot verification** (`t8110dart_verify_bypass`, plus several "unexpected ttbr valid with
+bypass" / "inconsistent APF bypass configuration" checks that compare live hardware register
+state against a trusted shadow copy SPTM keeps). **There is no string or named function
+suggesting any runtime-callable "set bypass" operation exists at all** — bypass eligibility is
+decided once, from device-tree data, during boot, and never reconfigured afterward through any
+path this project can find.
+
+Combined with the earlier finding that this device-tree data is itself Image4-verified
+(confirmed from the real iBoot binary earlier today) and that SPTM actively re-verifies live
+hardware state against its own trusted shadow record after boot (meaning even a direct,
+unmediated hardware-register write — if one were somehow possible — would be caught, not
+silently accepted), this closes the SmartIO/DART-bypass thread with a genuinely solid "no
+exploitable gap found here" rather than leaving it as a narrowed-but-open question. Today's
+work on the externally-sourced SmartIO lead ends here: real driver confirmed to exist on this
+build, the framing of "0 SPTM protection" corrected to the real (and much more thorough)
+DART-layer protection, and the specific remaining concern (bypass-mode reconfiguration) checked
+and found closed.
