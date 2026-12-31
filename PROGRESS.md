@@ -5541,3 +5541,18 @@ dedicated, even more careful second pass later (in particular, confirming the tw
 themselves can't be manipulated by anything reachable from outside SPTM, and that the per-page
 sub-range table's bounds can't be raced or confused) rather than being marked fully cleared like
 most of today's other reviews.
+
+---
+
+## 2026-12-30 (reviewed SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE: confirms the same reentrancy-lock, type-class, and refcount-overflow guard discipline seen throughout today; no bug in what was reviewed (not fully exhaustive — large function))
+
+Confirmed `SPTM_TAG_PAPT_MULTIPAGE`'s real handler (`FUN_fffffff0271154d4`, a thin wrapper
+panicking on any non-success return) and its larger shared core (`FUN_fffffff027114cc8`) via the
+dispatch-table-triple method. Reviewed roughly half of this ~8000-character function: confirms a
+per-page reentrancy lock preventing double-tagging, a type-class 0x03 precondition, a check that
+the page isn't already tagged (rejects if certain fields are non-zero), correct branching between
+"tag" and "untag" semantics via a mode parameter, a refcount-overflow guard, and strict validation
+that the underlying PAPT-mapping-update call returns exactly its one expected success code,
+panicking on anything else. This is explicitly logged as reviewed-but-not-fully-exhaustive given
+its size, with no bug found in what was covered; flagged for a follow-up pass if time allows,
+lower priority than `RETYPE`'s still-open permission tables and the null-handler question.
