@@ -9969,3 +9969,25 @@ This is precisely the kind of check that would catch a real alias-confusion vuln
 (two different virtual mappings disagreeing about what physical page -- or what permissions --
 back them, which is a classic way such systems get bypassed). Confirmed real and thorough. No
 flaw found.
+
+---
+
+## 2026-12-31 (Confirmed SPTM independently reads the same Apple-internal device-tree flags found in TXM earlier tonight -- consistent cross-chip evidence, no new exploitable detail)
+
+While looking at SPTM's main bootstrap/init routine (`FUN_fffffff0270cef30`, ~33,600 characters
+-- the single biggest function found this session, only specific portions read, not the whole
+thing) for `sptm_is_iuou_or_iuos_device`, found that SPTM independently reads both
+`/chosen/internal-use-only-unit` and `/chosen/manifest-properties/iuos` from the device tree
+and folds them into one of its own internal flag bits. These are the exact same real Apple
+internal-hardware-identification properties found in TXM's own Research-Mode gate earlier
+tonight -- confirming, from a second independent source this time, that this project's earlier
+read of those properties (legitimate Apple-internal/engineering-unit identification, not a
+general-purpose bypass switch) is the correct one. No new exploitable detail found here; this
+is corroborating evidence, not a new lead.
+
+(`sptm_ptrauth_user_key`'s fuller string, `rotate_sptm_ptrauth_user_key`, sits right at the
+very start of the binary's address range, before the normal code/string area starts -- almost
+certainly Mach-O header/load-command metadata rather than an ordinary in-code string, so it
+doesn't resolve to a normal function the way the rest of tonight's string lookups have. Noting
+this rather than quietly dropping it: it's a dead end for this specific lookup method, not
+investigated further tonight.)
