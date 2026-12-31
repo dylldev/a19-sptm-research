@@ -7154,3 +7154,43 @@ leads:
 
 **Next immediate steps**: read the arXiv paper for grounding, then directly investigate the
 "SmartIO" lead in SPTM/TXM's own binaries now that it has a name to search for.
+
+---
+
+## 2026-12-30 (CRITICAL finding from the web search, now to verify directly: SmartIO is claimed to be a DMA-capable coprocessor with NO PAC protection and ZERO SPTM dispatch entries — a structurally different kind of gap than anything checked so far, and reportedly blocked only on kernel WRITE, which Terminus may already provide)
+
+Had a subagent read both sources in full. Key facts, worth recording precisely:
+
+- **The SmartIO claim, exact substance**: per the `AzozzALFiras/iOS-Research` README, SmartIO
+  (also written "silentIO") is a coprocessor whose own firmware is "plain arm64 with 0 PAC
+  instructions" (no pointer authentication protecting its code), and the README states SPTM has
+  "0 dispatch entries" for it — i.e., SPTM does not mediate access to this coprocessor at all.
+  This is categorically different from every check this project has verified so far: those were
+  all about whether an *existing, SPTM-mediated* dispatch path validates correctly (it does,
+  repeatedly, confirmed four separate ways today). SmartIO, if this holds up, would be a
+  coprocessor entirely **outside** SPTM's mediation — not a broken gate, a missing one.
+- **The gating condition, stated plainly by that same source**: the bypass is labeled
+  "(post-kRW)" — it requires kernel *write*, not just read, and that source's own status table
+  calls kernel write "the sole remaining blocker to a full chain" for them. **This matters
+  directly for prioritization**: this whole project's premise is that the user's own Terminus
+  exploit already gives kernel read/write on this exact A19 phone. If Terminus genuinely
+  includes kernel *write* (not just read), the SmartIO path could be immediately testable
+  against our own target, rather than needing further research first.
+- **Caveats, stated plainly rather than oversold**: "confirmed" in that README refers only to
+  the two static observations (no PAC, no SPTM dispatch entries) — not to a demonstrated,
+  working end-to-end bypass. No on-device proof-of-concept was found in the text read. The
+  README's own build scope is iPhone17,2 (A18 Pro era, not our iPhone18,3/A19) on iOS 27.0.1/
+  27.2/27.3-beta — close to, but not identical to, this project's exact device and build
+  (iPhone18,3, 24B119), so the specific coprocessor name/ID could differ on our chip and needs
+  independent confirmation, not an assumed match.
+- **From the arXiv paper (2510.09272, iOS 18.4-era, explicitly not iOS 27)**: confirms the
+  general DMA/IOMMU dispatch registration pattern exists for named peripherals (SART, NVMe,
+  UAT, DART_T8110, and one unidentified ID 7) and says general DMA enforcement is *not* fully
+  analyzed even by that paper's own authors, who flag NVMe permissions specifically as unclear.
+  This is independent, if older, supporting context that DMA-path coverage is a genuinely
+  under-examined area of SPTM's design, not unique to this one third-party claim.
+
+**Immediate next step**: search this project's own SPTM/TXM binaries (the real ones for this
+user's exact chip/build) directly for "SmartIO"/"silentIO" by name, to see whether the same
+coprocessor exists on T8150/A19 and whether SPTM genuinely has no dispatch entries for it here
+too — verified independently rather than taken on the other researcher's word.
