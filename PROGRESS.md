@@ -8846,3 +8846,36 @@ unreliable in sparser regions (cputrace, IO-filter, some hibernation functions) 
 gaps between registered table entries let unrelated code get misattributed — this is now a
 clearly understood, documented limitation rather than a mystery, and the honest thing is to
 leave those regions unnamed rather than guess.
+
+---
+
+## 2026-12-31 (Deep security audit of sptm_map_page itself -- the actual function that installs a page-table entry. Extremely rigorous; no flaw found, but found two new permission-compatibility bitmap tables worth future study)
+
+Fully read through `sptm_map_page` (`0xfffffff02710b87c`), the function that actually installs
+a new page-table entry -- arguably the single most security-critical operation in all of SPTM,
+since it's the final gate on what physical memory a virtual address is allowed to touch and
+with what permissions. In detail, it:
+- Rejects malformed PTE bit patterns outright (reserved/must-be-zero bits, misaligned physical
+  address, specific forbidden bit combinations) before anything else.
+- Checks the target frame's own retype-legality type against the operation (reusing the same
+  per-type class/flag bytes found in earlier entries).
+- Checks the requested permission bits against **a new, not-yet-seen permission-legality
+  bitmap** per frame type (parallel in spirit to the retype-legality bitmap found earlier, but
+  for *permissions* rather than *type transitions* -- a related but distinct policy object).
+- When replacing an existing mapping (not a fresh one), checks the **old** permissions against
+  the **new** ones through two more small lookup tables (`0xfffffff02701b218` and
+  `0xfffffff02701b238`) to decide whether the transition is compatible, with an explicit panic
+  if neither table allows it -- this is a genuine, previously-unseen "can this permission
+  change happen while the page may be in active use" policy, not found before tonight.
+- Does the actual update as a proper atomic compare-and-swap retry loop (not a naive
+  read-modify-write), with explicit CPU cache/instruction barriers around it for correctness on
+  multi-core hardware.
+- Tracks reference counts on the frame-table entries involved, with an explicit overflow check
+  (`"refcnt overflow"`) before incrementing -- a deliberate guard against a classic
+  integer-overflow-into-use-after-free class of bug.
+
+**No flaw found.** This is, if anything, the most carefully defended function read all
+session -- consistent with it being the literal last line of defense for memory-type
+confusion. The two new bitmap tables (`0x1b218`/`0x1b238`, permission-transition
+compatibility) are themselves a worthwhile new structure to study later, parallel to the
+retype-legality bitmap characterized earlier tonight.
