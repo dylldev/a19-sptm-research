@@ -9774,3 +9774,22 @@ exploit (Terminus targets the application processor, not the SEP coprocessor).
 whole**: the `SK_HIB_start`/Secure-Enclave side of the hibernate-freshness question cannot be
 pursued further with what's available right now. Logging it plainly rather than guessing at
 its contents. The rest of the project's open threads are unaffected and continue normally.
+
+---
+
+## 2026-12-31 (Audited SPTM's IO-range/IO-filter validation setup -- real, explicit overlap and alignment checks on every device-tree-declared MMIO window, no flaw found in what was sampled)
+
+Looked at `sptm_validate_io_ranges`/`sptm_validate_io_filters`'s real implementation
+(`FUN_fffffff0270f85dc`, a very large function -- only key portions sampled, not read
+line-by-line in full, noted honestly rather than claiming total coverage). This is SPTM's setup
+routine for the device tree's `pmap-io-ranges` and `pmap-io-filters` properties -- the
+publicly-documented Apple/XNU mechanism that declares which physical memory windows are
+memory-mapped hardware registers rather than ordinary RAM.
+
+Confirmed real, explicit checks at each stage: every range's address and length must be
+page-aligned (explicit panics naming the offending range by its 4-character signature if not),
+every range is checked that it does **not** overlap normal "managed" physical memory (so a
+declared IO window can't be used to alias real RAM), and every pair of declared IO ranges is
+compared against every other pair for mutual overlap (`"sptm_pmap_io_ranges %u ... and %u ...
+overlap"`), not just checked in isolation. This is the same fail-closed, explicitly-validated
+pattern as everything else audited this session. No flaw found in the portions read.
