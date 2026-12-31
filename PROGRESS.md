@@ -8689,3 +8689,21 @@ ambiguous rather than guessed at.
 
 Running tally so far: roughly 11 of 158 table entries matched to real Apple function names.
 Continuing through the remaining ~145 names.
+
+---
+
+## 2026-12-31 (5 more operations matched; register_io_frame appears to be an internal init helper, not a public table entry)
+
+- `sptm_update_papt` → `0xfffffff027111258`
+- `sptm_slide_region` → `0xfffffff0270ce914`
+- `sptm_set_shared_region` and `sptm_configure_shared_region` → both `0xfffffff02711182c`
+  (plausibly one combined handler, same pattern as earlier shared-entry cases)
+- `sptm_sart_unmap_region` → `0xfffffff0270ddd74`
+- `sptm_update_disjoint`: ambiguous between two nearby candidates (`0x111258`/`0x111188`),
+  logged honestly rather than guessed
+- `sptm_register_io_frame`: no match within range — its assertions are far from any table
+  entry, meaning it's very likely an internal boot-time helper, not itself a publicly
+  dispatched operation. Noted, not forced into a match.
+
+Roughly 16 of 158 operations now matched or reasonably attributed. Continuing through the
+remaining names.
