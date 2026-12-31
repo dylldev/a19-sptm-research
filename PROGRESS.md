@@ -5370,3 +5370,70 @@ method. It is a pure, zero-validation passthrough directly into the shared core 
 `UPDATE_REGION`, it adds no permission-flags check of its own before calling in, but the shared
 core itself independently validates address range, alignment, and callback-pointer validity
 regardless of caller, so this inherits that already-confirmed safety. No bug found.
+
+---
+
+## 2026-12-30 (MAJOR: the delayed bulk scan finally completed — full picture of every SPTM function ID's flags/handler. Six, not two, have null handlers, and the flags value does NOT reliably mark "disabled")
+
+The automated scan I'd given up on earlier (it looked dead — zero output for ~25 minutes) finally
+flushed its buffered output after finishing. Full results for all 42 entries scanned (`flags`,
+`handler`):
+
+```
+LOCKDOWN 0x0 0xfffffff02710a90c          RETYPE 0x0 0xfffffff02710b87c
+MAP_PAGE 0x0 0xfffffff02710d184          MAP_TABLE 0x0 0xfffffff02710dd7c
+UNMAP_TABLE 0x0 0xfffffff027110880       UPDATE_REGION 0x0 0xfffffff027111188
+UPDATE_DISJOINT 0x0 0xfffffff0271101f8   UNMAP_REGION 0x0 0xfffffff027111224
+UNMAP_DISJOINT 0x0 0xfffffff02711182c    CONFIGURE_SHAREDREGION 0x0 0xfffffff027111f30
+NEST_REGION 0x0 0xfffffff0271128a8       UNNEST_REGION 0x0 0xfffffff027112ff4
+CONFIGURE_ROOT 0x0 0xfffffff027113200    SWITCH_ROOT 0x0 0xfffffff0270ce544
+REGISTER_CPU 0x0 0xfffffff0270d2334      FIXUPS_COMPLETE 0x0 0xfffffff02711486c
+SIGN_USER_POINTER 0x0 0xfffffff027114bb4 AUTH_USER_POINTER 0x0 0xfffffff027103228
+REGISTER_EXC_RETURN 0x0 0xfffffff0270ced50  CPU_ID 0x0 0xfffffff0270ce914
+SLIDE_REGION 0x0 0xfffffff027111258
+UPDATE_DISJOINT_MULTIPAGE 0x0 0x0  <-- NULL
+GUEST_VA_TO_IPA 0x0 0xfffffff0271139b0   GUEST_STAGE1_TLBOP 0x0 0xfffffff0271145fc
+GUEST_STAGE2_TLBOP 0x0 0xfffffff027115518  GUEST_DISPATCH 0x0 0xfffffff027114108
+GUEST_EXIT 0x0 0x0  <-- NULL
+HIB_BEGIN 0x0 0xfffffff0270d83b0         HIB_VERIFY_HASH_NON_WIRED 0x0 0xfffffff0270d853c
+HIB_FINALIZE_NON_WIRED 0x0 0xfffffff0270f09f8
+IOFILTER_PROTECTED_WRITE 0x3 0x0  <-- NULL (distinct flags)
+SPTM_TAG_PAPT_MULTIPAGE 0x0 0xfffffff0271154d4
+SPTM_UNTAG_PAPT_MULTIPAGE 0x0 0x0  <-- NULL
+SET_SHARED_REGION 0x0 0xfffffff027114948  BATCH_SIGN_USER_POINTER 0x0 0xfffffff02710e9fc
+SURT_ALLOC 0x0 0xfffffff02710f09c        SURT_FREE 0x0 0xfffffff02710e4b4
+CONDEMN_LEAF_TABLE 0x0 0xfffffff02710e9f0  UNCONDEMN_LEAF_TABLE 0x0 0xfffffff0270d8794
+SPTM_SERIAL_PUTC 0x0 0xfffffff0270d891c
+SPTM_SERIAL_DISABLE 0x0 0x0  <-- NULL
+OUTPUT_AREA 0x0 0x0  <-- NULL
+```
+
+**Six function IDs have a null handler**, not the two found by hand so far:
+`UPDATE_DISJOINT_MULTIPAGE`, `GUEST_EXIT`, `IOFILTER_PROTECTED_WRITE`,
+`SPTM_UNTAG_PAPT_MULTIPAGE`, `SPTM_SERIAL_DISABLE`, `OUTPUT_AREA`.
+
+**This changes the interpretation of the earlier "flags=0x3 means disabled" theory.** Five of the
+six null-handler entries have `flags=0x0` — identical to every single live, working entry — and
+only `IOFILTER_PROTECTED_WRITE` has the distinct `flags=0x3`. So flags cannot be the thing that
+reliably marks "not implemented" across the board; if it marks anything, it isn't consistently
+applied, or it marks something else entirely (unknown).
+
+**A clear, sensible pattern emerges from pairing them up**, which makes this look like intentional
+feature-pruning in a shipping build rather than a random gap: `SPTM_TAG_PAPT_MULTIPAGE` has a
+real handler but its counterpart `SPTM_UNTAG_PAPT_MULTIPAGE` does not; `SPTM_SERIAL_PUTC` has a
+real handler but `SPTM_SERIAL_DISABLE` does not. Debug/diagnostic-sounding operations
+(`OUTPUT_AREA`, the serial-disable path) and one operation each from an otherwise-complete pair
+are the ones missing — consistent with a stripped-down production SPTM build that kept each
+function ID's table slot (for enum/ABI stability) but never compiled in the implementation for a
+debug-only or otherwise-unused half of each pair.
+
+**The still-open, most important question is unchanged and not yet answered**: does SPTM's real
+per-call dispatcher check for a null handler (by any means — flags, a separate table, or simply
+checking the pointer for zero) before jumping through it? If any of these six can actually be
+requested by a caller (XNU, or a guest hypervisor client for the `GUEST_*`/`SPTM_TAG/UNTAG_PAPT`
+ones), that's a crash/DoS at minimum. `GUEST_EXIT` remains the most concerning of the six, since
+`GUEST_DISPATCH`'s own reviewed logic (earlier today) already performs what looks like full
+guest-exit teardown, raising real doubt about whether `GUEST_EXIT` is ever actually invoked by
+anything — but this is still not confirmed either way. Locating and tracing the real per-call
+dispatcher (reachable through the exception vector at `0xfffffff0270bd400`, confirmed to contain
+real but not-yet-function-bounded code) remains the critical next step to resolve this.
