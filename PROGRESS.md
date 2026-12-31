@@ -9440,3 +9440,17 @@ Picking the next concrete action: returning to the still-unresolved remainder of
 `0x100-0x10f` TXM jump table (6+ entries not yet hand-decoded), since two of its resolved
 entries tonight (`mix-n-match-prevention-status`, `internal-use-only-unit`) were genuinely new
 and on-target, and the rest haven't been ruled out as similarly interesting.
+
+---
+
+## 2026-12-31 (Closed out the 0x100-0x10f TXM jump table: the remaining entries all route into one already-characterized function, no further new leads there)
+
+Finished decoding the rest of the `0x100-0x10f` jump table from three entries ago. The
+remaining entries all resolve into one shared function (`FUN_fffffff01706d8d4`) that checks
+three device-tree flags in sequence -- `internal-use-only-unit` OR `engineering-use-only-unit`
+OR `factory-prerelease-global-trust` -- granting its result if any one of the three is set.
+All three are the same kind of real, legitimate Apple internal-hardware-identification property
+seen throughout tonight (consistent with, not a new instance of, the pattern already logged).
+This table is now fully accounted for: one self-referencing default slot, one slot for the
+mix-n-match check, and the rest for this internal/engineering/factory-unit check. No further
+new leads from this specific structure.
