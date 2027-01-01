@@ -10903,3 +10903,142 @@ dead diagnostic stubs. This pass found the live interface:
   (`com.apple.security.automation.apple-events`), but local `r2` 6.2.6 with the installed
   r2ghidra plugin (`pdg`) works offline on the TXM binary. The 56-entry TXM mapping above was
   obtained from direct disassembly and `r2` decompilation.
+
+## 2027-01-01 (Audited TXM trust-cache load/unload, AMFI 0x1c..0x2c, Image4 object/manifest authentication, and the bucket/object allocators: manifest authentication is cryptographically sound and entitlement blobs are bound to the CodeDirectory; one parser-length discrepancy remains an open lead, no bypass proven)
+
+**What this pass established (all addresses from the TXM image, base `0xfffffff017004000`).**
+
+- **Trust-cache commands 0x0c/0x0d.** The load core `0xfffffff017036364` and unload core
+  `0xfffffff017036720` both use the boot-only bypass byte at `global+0x2d8` (where global is
+  `0xfffffff017020390`). `0xfffffff01703403c` clears that byte at entry and sets it only on the
+  boot-mode-0 path (`0xfffffff017034114`); it is not XNU-reachable. Without that flag, load
+  requires `com.apple.private.pmap.load-trust-cache` via `0x32a60` and unload requires
+  `com.apple.private.unload-trust-cache` via `0x32a60`. `0x32a60(obj, string, out)` checks the
+  entitlement on `obj` if supplied; with `obj == NULL` it obtains a default AMFI object through
+  `0x328c4` and then queries the entitlement, returning 0 if no object exists. Load allocates
+  with `0x38578`, installs/validates ranges through `0x3cc64`, and calls the verification core
+  `0x42d04`; unload refuses immediately (status `0x29`) when profile byte `+0x48` bit 0 is set,
+  otherwise resolves the record through `0x42eb8` and removes it with `0x36ce8`. All error paths
+  return fail-closed statuses; no bypass found in these paths.
+- **AMFI / security-state commands 0x1c..0x2c.**
+  - `0x1c` (`0x355c0`) checks `com.apple.private.enable-swift-playgrounds-validation`.
+  - `0x1d` (`0x3578c`) checks `com.apple.private.amfi.can-load-cdhash`.
+  - `0x1e` (`0x35874`) is the config `+0x80` allowlist callback installed at boot only when
+    profile byte `+0x4b` bit 0 is set.
+  - `0x23` (`0x3c5d8` -> `0x3229c`) allocates type-0x36 and type-0x35 objects.
+  - `0x24` (`0x32370`), `0x25` (`0x32688`), `0x28` (`0x33274`), `0x29` (`0x33590`),
+    `0x2a` (`0x333a4`), `0x2b` (`0x3299c`), and `0x2c` (`0x33668`) all validate a type-0x36
+    object and enforce their entitlement checks; `0x29` uses
+    `research.com.apple.license-to-operate`/`get-task-allow`, and `0x2a` uses
+    `com.apple.private.cs.debugger`.
+  - The shared JIT/dynamic-codesigning check at `0x3318c` requires
+    `dynamic-codesigning` or `com.apple.developer.cs.allow-jit` and additionally requires profile
+    byte `+0x4f` bit 0. All audited AMFI paths fail closed.
+- **Image4/type-0x34 manifest object commands.**
+  - Command `0x16` (`0x3b53c` -> `0x3c068` -> `0x3441c`) creates the type-0x34 wrapper. It sets
+    `obj+0x12` to `0x45`, and for sizes `<= 0x2000` allocates a bucket with `0x38578`, copies
+    exactly the caller size, then passes the **bucket capacity** (`0x400`/`0x800`/`0x1000`/
+    `0x2000`) as the parser length to `0x47a40(config=global+0x158, ctx=obj+0x28, buffer, len)`.
+    For sizes `> 0x2000` it rounds the length up to 16 KB, retypes the range `0x2a -> 0x3b`
+    through `0x3cc64`, and passes that rounded size to `0x47a40`. `0x47a40` zeroes the 0x130-byte
+    parse context, stores `{config, buffer, len}`, and checks profile policy/callback presence.
+    The `{buffer,len}` result is returned to XNU via `0x4826c`.
+  - Command `0x18` (`0x3b390` -> `0x3489c`) is the manifest parser/classifier; it calls the
+    type-0x34 validator `0x3774c` and divides into three stages:
+    - Stage 1 `0x47b68` requires a context buffer and `ctx+0x29` bit 0 clear. `0x44538` validates
+      the outer container; `0x45c70` selects a CodeDirectory; `0x46ad0` finds and binds the
+      entitlements object and initializes CoreEntitlements; `0x47c9c` hashes the selected
+      CodeDirectory into `ctx+0x40` with length at `ctx+0x80`; only then is `ctx+0x29` set to 1.
+    - Stage 2 `0x47d74` reads the CodeDirectory flags with `0x45a04`, then tries the
+      allowlist/classification path through `0x469ac` -> config callback `0x350a00` ->
+      `0x428a4` for candidate types `{1->9, 2->8, 3->7}`. If that fails, the normal fallback is
+      `0x46564`, which locates the CMS blob, verifies `CTAmfiVerifyCMS` (`0x5e170`) and
+      `CTAmfiVerifyCertificateChain` (`0x5e2e4`) via `0x435c8`, compares the CMS-signed digest
+      against the selected CodeDirectory hash (`ctx+0x40`/`ctx+0x80`) via `0x43830`, and then
+      applies the profile policy bitmask checks. Only after one of these authenticated paths
+      succeeds is `ctx+0x111` set.
+    - Stage 3 `0x47e88` requires `ctx+0x111 != 0` and `ctx+0x112 == 0`, runs the profile,
+      CodeDirectory-identifier, and entitlement policy checks (`0x47a14`, `0x479ac`, `0x478e0`,
+      `0x47818`, `0x47774`, `0x476d4`, `0x47658`, `0x475c8`), then dispatches on manifest type
+      1..10 (`1` -> `0x47440`, `2` -> `0x472dc`, `3` -> `0x471dc`, `4` -> `0x47140`, `5` ->
+      implicit success, `6..10` -> `0x474c8`; the dispatch is explicitly bounds-checked). It sets
+      `ctx+0x112` only on success.
+  - **The container format (confirmed from `0x44538` and `0x44a5c`).** The outer container has
+    magic `0xc00cdefa`, big-endian total length at `+0x4`, big-endian directory count at `+0x8`,
+    and a directory of 8-byte `{tag, offset}` entries at `+0xc`. The target at `base+offset`
+    starts with a big-endian target tag at `+0x0` and a big-endian length at `+0x4`. `0x44a5c`
+    matches both the directory entry's tag (first argument) and the target object's tag (second
+    argument). `0x45c70` looks up directory tag 0 with target tag `0xfadec02` (CodeDirectory),
+    then searches directory tags `0x1000..0x1004` whose targets also start with `0xfadec02`, and
+    selects one CodeDirectory into `ctx+0x30`/`ctx+0x38`. `0x45f98` reads the CodeDirectory's
+    hash size at `+0x24` and hash type at `+0x25`; `0x444a0` selects the matching hash algorithm
+    descriptor and hashes the CodeDirectory with `0x4af88`.
+  - **Entitlement binding (the key security result).** `0x46ad0` looks up directory tag 7 with
+    target tag `0xfade7172` and calls `0x456b4(CodeDirectory, CD_len, slot=7, blob, blob_len)`.
+    `0x456b4` first calls `0x4559c` to extract CodeDirectory special slot 7 (the negative special
+    slot at `hashOffset - 7*hashSize`, rejected if zero or if the CodeDirectory has fewer than 7
+    special slots), hashes the entitlement blob using the CodeDirectory's own hash type, and
+    memcmps the result against that slot. Only on a match does it initialize the CoreEntitlements
+    context at `ctx+0x88` through `0x42f2c(0, ...)` -> `0x759f0` (`CEContextInitWithType`) and set
+    `ctx+0x110`. Thus the tag-7 entitlement blob is cryptographically bound to the selected
+    CodeDirectory by special slot -7; it is not free-floating parser input.
+  - **Correction/retraction.** My earlier working hypothesis that command 0x18 might classify
+    completely unauthenticated manifest bytes was wrong. Stage 1 binds the entitlement blob to
+    the CodeDirectory, and stage 2 either matches the CodeDirectory hash in the allowlist or
+    verifies CMS + certificate chain and binds the CMS-signed digest to that same CodeDirectory
+    hash. The only unauthenticated path I found is the config `+0xc8`/`+0xc9`/`+0xcc` bypass
+    branch: `config+0xc8` (`global+0x220`) is zeroed by `0x3403c` at `0x343b0`, and a scan of all
+    TXM executable stores found no writer to `global+0x220`/`0x221`; the only direct store is that
+    boot-time zeroing. `config+0xc9` and `config+0xcc` are likewise zeroed at boot and have no
+    writers. Therefore those bypass branches appear unreachable in this image without a separate
+    memory-corruption bug.
+  - Commands `0x14`/`0x15`/`0x17`/`0x22`/`0x26` complete the type-0x34/type-0x33 lifecycle:
+    - `0x14` (`0x305f0`) requires an authenticated type-0x34 context and a validated type-0x33
+      object, pins the type-0x33 object at `ctx+0x118` and increments its refcount at `+0x14`;
+      `0x15` (`0x3070c`) detaches it.
+    - `0x17` (`0x346dc`) obtains the attached type-0x33 object, checks/frees its internal state
+      (`0x74978`/`0x74b7c`), releases the underlying bucket/range, wipes the 0x114-byte context,
+      and returns `{buffer,len}`.
+    - `0x22` (`0x35164`) extracts a manifest TLV, evaluates entitlements (`0x74978`/`0x74828`),
+      and creates a new type-0x3b object via `0x36aa8`; the wrapper treats status `0x28` as
+      success.
+    - `0x26` (`0x3c63c` -> `0x32b38`) allocates a type-0x35 object, locks the type-0x35/
+      type-0x34/type-0x36 objects, requires type-0x36 `+0x18` bit 0 clear, reads the manifest type
+      through `0x48160` (must be nonzero), extracts the manifest section through `0x48400`
+      (requires `ctx+0x29`), parses it with `0x45bcc`/`0x45ab8`, enforces the runtime-internal
+      identifier policy for manifest types >= 6, and associates the type-0x35 object at
+      type-0x36 `+0x40`. The no-existing-child path calls `0x48178`, which accepts only manifest
+      types 8, 9, or 10, requires config root `+0x48` bit 0 and a non-null config `+0x20`
+      callback, and for types 8/9 calls `0x350a64` -> `0x41ec4`.
+- **Bucket and object allocators.**
+  - `0x38578(size,&cap,&typebyte)` maps `<=0x400` to type `0x37`/cap `0x400`/allocator
+    `0x38680`; `<=0x800` to `0x38`/`0x800`/`0x3886c`; `<=0x1000` to `0x39`/`0x1000`/`0x38a58`;
+    `<=0x2000` to `0x3a`/`0x2000`/`0x38c44`. The allocator pops a block from the global free
+    list at `0x17088370`, zeroes only the first 16 bytes of a popped block, and checks the block's
+    16-byte header consistency via memcmp at `[block+0x10]`; bytes beyond the first 16 are not
+    zeroed. Buckets are returned with `0x38e38`. `0x3853c(x)` returns 0 for `x <= 0x2000` and
+    `0x39758()^1` otherwise.
+  - The type-0x34 object allocator `0x3781c` pops from a per-type free list, validates the object
+    page/pointer with `0x3774c` (which checks the 16 KB page's FTE type via `0x3d22c`), rejects
+    objects whose in-use byte `+0x11` bit 0 is already set, sets that byte, and zeroes only the
+    first 16 bytes of the object. `0x3441c` then sets `obj+0x12` and `0x47a40` zeroes the
+    0x130-byte parse context at `obj+0x28`. I did not prove that every field in the unzeroed
+    `+0x13..+0x27` gap is initialized on all paths, nor that the free path wipes the object
+    before it returns to the per-type free list; that remains a lifetime/stale-field lead, not a
+    demonstrated bug.
+- **Open lead: parser-length discrepancy in command 0x16.** For `size <= 0x2000`, only the
+  caller's `size` bytes are copied into the bucket, but the parser is given the bucket capacity;
+  for `size > 0x2000`, the parser is given the 16 KB-rounded length. The tail of the range is
+  therefore uninitialized recycled bucket memory (except for the first 16 zeroed bytes of the
+  bucket). This is a real situation where the parser can read stale TXM memory. I did not prove
+  that an XNU caller can observe those bytes (via the returned `{buffer,len}` or a later release)
+  or use them to alter an authentication decision: the security-relevant CodeDirectory and
+  entitlements blobs are hash-bound as described above. Treating this as an exploit would be
+  premature.
+- **Remaining TXM work.** The cores for commands `0x13` (`0x304d8`), `0x19` (`0x349d4`),
+  `0x1a` (`0x35528`), `0x1b` (`0x33f50`), `0x20` (`0x34d88`), `0x21` (`0x34ee4`), and the
+  provider/page family `0x2d..0x38` (`0x3d5c4`, `0x3d6b0`, `0x3d73c`, `0x3d5bc`, `0x3ce34`,
+  `0x53b10`, `0x68430`, `0x68948`) are still not line-by-line audited here. `0x33c8c` (called
+  from `0x30178` in the command-0x12 path) also still needs its own read. Object lifetime,
+  concurrent-command races, and stale-pointer reuse across free/reallocation are not yet proven
+  safe. No exploitable flaw in TXM is claimed from this pass.
