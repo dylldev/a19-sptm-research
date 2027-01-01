@@ -10210,3 +10210,129 @@ protection), the runtime value of `/chosen/apt-carveout-size-mb` on this exact d
 hibernation-adjacent `sptm_cputrace_hib_wake` function (`0xfffffff0270d5d04`, which checks
 `initialized_count == 0` and both cluster flags clear before hibernating but was not the focus of
 this pass).
+
+---
+
+## 2027-01-01 (MAJOR CORRECTION: the old "42-entry dispatch table" was read 8 bytes late; all six "null handlers" and all five "unnamed callable slots" are false, and every SPTM_FUNCTIONID name was paired with the next record's handler)
+
+The corrected 24-byte record layout above has one more large consequence that I did not spell out
+clearly enough when first correcting it: the table walk done earlier started at
+`0xfffffff027022368`, which is 8 bytes into the first record, not at the real record start
+`0xfffffff027022360`. Because the stride is still 0x18, that walk read each entry as
+`{qword1, qword2, next-record-qword0}` = `{0/flag, this-record's name pointer, next-record's
+handler}`. That exact 8-byte shift produced three earlier false findings, all retracted here:
+
+1. **The "six function IDs with null handlers" are false.** Every one of the 42 SPTM_FUNCTIONID
+   records has a non-null handler. The six reported null slots are simply the last record before a
+   zero-padding gap, so the shifted walk looked at the zero qword after the record. Their real
+   handlers are:
+   - `SPTM_FUNCTIONID_UPDATE_DISJOINT_MULTIPAGE` -> `0xfffffff027111258`
+   - `SPTM_FUNCTIONID_GUEST_EXIT` -> `0xfffffff027114108`
+   - `SPTM_FUNCTIONID_IOFILTER_PROTECTED_WRITE` -> `0xfffffff0270f09f8` (flag `0x3`)
+   - `SPTM_FUNCTIONID_SPTM_UNTAG_PAPT_MULTIPAGE` -> `0xfffffff0271154d4`
+   - `SPTM_FUNCTIONID_SPTM_SERIAL_DISABLE` -> `0xfffffff0270d891c`
+   - `SPTM_FUNCTIONID_OUTPUT_AREA` -> `0xfffffff0270cee1c`
+2. **The "five unnamed callable operations with no name string" are false.** They were the first
+   named record of the next group, seen from the preceding padding: the handlers
+   `0xfffffff0271158b8`, `0xfffffff0270d655c`, `0xfffffff027115474`, `0xfffffff027111a70`, and
+   `0xfffffff0270cee1c` are actually the named records `SPTM_FUNCTIONID_GUEST_VA_TO_IPA`,
+   `SPTM_FUNCTIONID_HIB_BEGIN`, `SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE`,
+   `SPTM_FUNCTIONID_SET_SHARED_REGION`, and `SPTM_FUNCTIONID_OUTPUT_AREA`.
+3. **Every earlier SPTM_FUNCTIONID name -> handler pairing from that walk is off by one name.**
+   The handler addresses were often real code, but each was attributed to the previous record's
+   name. The corrected complete SPTM_FUNCTIONID table (record address, flag, handler, name) is:
+
+```
+0xfffffff027022360 flag=0 0xfffffff0270ce2f8 SPTM_FUNCTIONID_LOCKDOWN
+0xfffffff027022378 flag=0 0xfffffff02710a90c SPTM_FUNCTIONID_RETYPE
+0xfffffff027022390 flag=0 0xfffffff02710b87c SPTM_FUNCTIONID_MAP_PAGE
+0xfffffff0270223a8 flag=0 0xfffffff02710d184 SPTM_FUNCTIONID_MAP_TABLE
+0xfffffff0270223c0 flag=0 0xfffffff02710dd7c SPTM_FUNCTIONID_UNMAP_TABLE
+0xfffffff0270223d8 flag=0 0xfffffff027110880 SPTM_FUNCTIONID_UPDATE_REGION
+0xfffffff0270223f0 flag=0 0xfffffff027111188 SPTM_FUNCTIONID_UPDATE_DISJOINT
+0xfffffff027022408 flag=0 0xfffffff0271101f8 SPTM_FUNCTIONID_UNMAP_REGION
+0xfffffff027022420 flag=0 0xfffffff027111224 SPTM_FUNCTIONID_UNMAP_DISJOINT
+0xfffffff027022438 flag=0 0xfffffff02711182c SPTM_FUNCTIONID_CONFIGURE_SHAREDREGION
+0xfffffff027022450 flag=0 0xfffffff027111f30 SPTM_FUNCTIONID_NEST_REGION
+0xfffffff027022468 flag=0 0xfffffff0271128a8 SPTM_FUNCTIONID_UNNEST_REGION
+0xfffffff027022480 flag=0 0xfffffff027112ff4 SPTM_FUNCTIONID_CONFIGURE_ROOT
+0xfffffff027022498 flag=0 0xfffffff027113200 SPTM_FUNCTIONID_SWITCH_ROOT
+0xfffffff0270224b0 flag=0 0xfffffff0270ce544 SPTM_FUNCTIONID_REGISTER_CPU
+0xfffffff0270224c8 flag=0 0xfffffff0270d2334 SPTM_FUNCTIONID_FIXUPS_COMPLETE
+0xfffffff0270224e0 flag=0 0xfffffff02711486c SPTM_FUNCTIONID_SIGN_USER_POINTER
+0xfffffff0270224f8 flag=0 0xfffffff027114bb4 SPTM_FUNCTIONID_AUTH_USER_POINTER
+0xfffffff027022510 flag=0 0xfffffff027103228 SPTM_FUNCTIONID_REGISTER_EXC_RETURN
+0xfffffff027022528 flag=0 0xfffffff0270ced50 SPTM_FUNCTIONID_CPU_ID
+0xfffffff027022540 flag=0 0xfffffff0270ce914 SPTM_FUNCTIONID_SLIDE_REGION
+0xfffffff027022558 flag=0 0xfffffff027111258 SPTM_FUNCTIONID_UPDATE_DISJOINT_MULTIPAGE
+0xfffffff0270225a0 flag=0 0xfffffff0271158b8 SPTM_FUNCTIONID_GUEST_VA_TO_IPA
+0xfffffff0270225b8 flag=0 0xfffffff0271139b0 SPTM_FUNCTIONID_GUEST_STAGE1_TLBOP
+0xfffffff0270225d0 flag=0 0xfffffff0271145fc SPTM_FUNCTIONID_GUEST_STAGE2_TLBOP
+0xfffffff0270225e8 flag=0 0xfffffff027115518 SPTM_FUNCTIONID_GUEST_DISPATCH
+0xfffffff027022600 flag=0 0xfffffff027114108 SPTM_FUNCTIONID_GUEST_EXIT
+0xfffffff027022630 flag=0 0xfffffff0270d655c SPTM_FUNCTIONID_HIB_BEGIN
+0xfffffff027022648 flag=0 0xfffffff0270d83b0 SPTM_FUNCTIONID_HIB_VERIFY_HASH_NON_WIRED
+0xfffffff027022660 flag=0 0xfffffff0270d853c SPTM_FUNCTIONID_HIB_FINALIZE_NON_WIRED
+0xfffffff027022678 flag=3 0xfffffff0270f09f8 SPTM_FUNCTIONID_IOFILTER_PROTECTED_WRITE
+0xfffffff0270226a8 flag=0 0xfffffff027115474 SPTM_FUNCTIONID_SPTM_TAG_PAPT_MULTIPAGE
+0xfffffff0270226c0 flag=0 0xfffffff0271154d4 SPTM_FUNCTIONID_SPTM_UNTAG_PAPT_MULTIPAGE
+0xfffffff027022708 flag=0 0xfffffff027111a70 SPTM_FUNCTIONID_SET_SHARED_REGION
+0xfffffff027022720 flag=0 0xfffffff027114948 SPTM_FUNCTIONID_BATCH_SIGN_USER_POINTER
+0xfffffff027022738 flag=0 0xfffffff02710e9fc SPTM_FUNCTIONID_SURT_ALLOC
+0xfffffff027022750 flag=0 0xfffffff02710f09c SPTM_FUNCTIONID_SURT_FREE
+0xfffffff027022768 flag=0 0xfffffff02710e4b4 SPTM_FUNCTIONID_CONDEMN_LEAF_TABLE
+0xfffffff027022780 flag=0 0xfffffff02710e9f0 SPTM_FUNCTIONID_UNCONDEMN_LEAF_TABLE
+0xfffffff027022798 flag=0 0xfffffff0270d8794 SPTM_FUNCTIONID_SPTM_SERIAL_PUTC
+0xfffffff0270227b0 flag=0 0xfffffff0270d891c SPTM_FUNCTIONID_SPTM_SERIAL_DISABLE
+0xfffffff027022810 flag=0 0xfffffff0270cee1c SPTM_FUNCTIONID_OUTPUT_AREA
+```
+
+Concrete examples of the reattribution (verified against the handlers' own instructions/strings,
+not just the table layout):
+- The function at `0xfffffff02710a90c` whose panic text names `sptm_retype()` is the handler of
+  **`SPTM_FUNCTIONID_RETYPE`**, not LOCKDOWN. The real `SPTM_FUNCTIONID_LOCKDOWN` handler
+  `0xfffffff0270ce2f8` is the boot-time region-locking routine that protects `TXM-ro`,
+  `BootKC-ro`, `BootKC-rs`, and optional AuxKC regions and checks bootstrap-stage bits.
+- The two-level IO-filter write whitelist (`0xfffffff0270f09f8`) belongs to
+  **`SPTM_FUNCTIONID_IOFILTER_PROTECTED_WRITE`** after all, and that slot is not null.
+  `SPTM_FUNCTIONID_HIB_FINALIZE_NON_WIRED` is `0xfffffff0270d853c` (its strings are about the
+  verify-non-wired-mem state and SHA context).
+- `SPTM_FUNCTIONID_SIGN_USER_POINTER` is `0xfffffff02711486c`: raw disassembly shows it enables
+  the same system-register bit, executes `pacia`/`pacda` onto the caller pointer, and returns the
+  signed pointer. `SPTM_FUNCTIONID_AUTH_USER_POINTER` is `0xfffffff027114bb4`, which executes
+  `xpaci`/`xpacd` then re-signs with `pacia`/`pacda` and compares against the original pointer,
+  returning the stripped pointer only on exact match. The earlier prose that assigned the
+  strip-resign-compare behavior to SIGN_USER_POINTER and the BootKC-rx registration behavior to
+  AUTH_USER_POINTER was swapped; the BootKC-rx one-time registration is
+  **`SPTM_FUNCTIONID_REGISTER_EXC_RETURN`** at `0xfffffff027103228`.
+- `SPTM_FUNCTIONID_CPU_ID` is `0xfffffff0270ced50`, and `SPTM_FUNCTIONID_SLIDE_REGION` is
+  `0xfffffff0270ce914` (not the later values the shifted table showed).
+- The old `SPTM_FUNCTIONID_SPTM_SERIAL_PUTC` analysis at `0xfffffff0270d891c` is really
+  **`SPTM_FUNCTIONID_SPTM_SERIAL_DISABLE`** (one-time disabling of debug serial and setting a
+  bootstrap stage). The real `SPTM_FUNCTIONID_SPTM_SERIAL_PUTC` handler is
+  `0xfffffff0270d8794`; the old `OUTPUT_AREA` review at `0xfffffff0270cee1c` is correct as to
+  behavior but that is the real, non-null OUTPUT_AREA handler (validated per-CPU scratch-page
+  lookup).
+- `SPTM_FUNCTIONID_SET_SHARED_REGION` is `0xfffffff027111a70` (the per-shared-region association
+  step previously reviewed as "unnamed slot 38"), while `0xfffffff027114948` is
+  `SPTM_FUNCTIONID_BATCH_SIGN_USER_POINTER`; and the `0xfffffff02710e9fc`/`0xfffffff02710f09c`/
+  `0xfffffff02710e4b4`/`0xfffffff02710e9f0` handlers map to SURT_ALLOC / SURT_FREE /
+  CONDEMN_LEAF_TABLE / UNCONDEMN_LEAF_TABLE respectively, one name later than the old list.
+
+The same shift affected the other endpoint subtables, so the complete corrected 118-record table
+(all names/handlers/flags, parsed directly from the binary) has been added to the repo as
+`sptm_operation_table.txt`. Its counts are: SPTM_FUNCTIONID 42, SPTM_T8110_DART 22,
+SPTM_UAT 14, SPTM_CPUTRACE 13, SPTM_NVME 10, SPTM_HIB 6, TXM_TO_SPTM 4, SK_TO_SPTM 4,
+SPTM_SART 3 = 118. In particular, NVMe's corrected entries are:
+`ENABLE_CG`=`0xfffffff0270db718`, `MAP_PAGES`=`0xfffffff0270dafb8`,
+`UNMAP_PAGES`=`0xfffffff0270da784`, `INIT`=`0xfffffff0270da664`,
+`ADMIN_QUEUE_REGS`=`0xfffffff0270da324`, `IOQA_REG`=`0xfffffff0270da0f0`,
+`IOSQ_REG`=`0xfffffff0270d9ee4`, `IOCQ_REG`=`0xfffffff0270d9aa4`,
+`SHA_REG`=`0xfffffff0270d960c`, `SET_SQ_ENTRY`=`0xfffffff0270d91f8`. The earlier concurrency
+analysis that called `0xfffffff0270da784` `sptm_nvme_map_pages` therefore actually examined the
+`UNMAP_PAGES` handler (it may still be a shared map/unmap worker, but that needs re-checking
+against the corrected dispatch entry before relying on the name). The cputrace mapping in the
+preceding entry was independently verified against each handler's own strings and is unaffected;
+the record flags are recorded but their meaning is still unknown (IOFILTER_PROTECTED_WRITE is the
+only SPTM_FUNCTIONID entry with flag 3, SPTM_HIB's IOFILTER endpoint has flag 2, and the cputrace
+mutating endpoints have flag 1).
