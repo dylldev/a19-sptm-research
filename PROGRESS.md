@@ -10048,12 +10048,165 @@ name/selector pairing was wrong and specific earlier mappings are now positively
 Also correcting the earlier "158 distinct operations" count: that came from the misaligned
 8-byte-offset scan. Scanning with the corrected record layout for records whose handler tag is
 `0x80200000` and whose name qword points to a printable name string finds **118 name-bearing
-records in 13 contiguous sub-tables** (UAT 14, CPUTRACE 13, NVME 10, SART 3, T8110_DART 17 + 4,
-SPTM_FUNCTIONID 22 + 5 + 4 + 8, TXM_TO_SPTM 4, SK_TO_SPTM 4, SPTM_HIB 6). Whether any additional
-records use a different tag or non-printable name has not been re-audited; the earlier 158 figure
-should not be treated as reliable.
+records**: 114 of them form 13 contiguous sub-tables of at least 3 records (UAT 14, CPUTRACE 13,
+NVME 10, SART 3, T8110_DART 17 + 4, SPTM_FUNCTIONID 22 + 5 + 4 + 8, TXM_TO_SPTM 4, SK_TO_SPTM 4,
+SPTM_HIB 6), and the remaining 4 are in three smaller groups (a 2-record
+`SPTM_TAG_PAPT_MULTIPAGE`/`UNTAG_PAPT_MULTIPAGE` pair at `0xfffffff0270226a8/0xfffffff0270226c0`,
+plus single records `SPTM_T8110_DART_DISABLE_ALL_INTERRUPTS` at `0xfffffff02701dc08` and
+`SPTM_FUNCTIONID_OUTPUT_AREA` at `0xfffffff027022810`). Whether any additional records use a
+different tag or non-printable name has not been re-audited; the earlier 158 figure should not be
+treated as reliable.
 
 Observed flag (qword 1) pattern for the 13 cputrace records: flag 1 for `PA_SET_BASE`, `PA_START`,
 `PA_STOP`, `VA_INIT`, `VA_DEINIT`, `VA_SET_BASE`, `VA_START`, `VA_STOP`; flag 0 for `IS_MODE`,
 `PA_CRV_ADDR`, `PA_CRV_SIZE`, `VA_FRM_LOCK`, `VA_FRM_UNLOCK`. What the flag means is not yet
 established, so it is recorded as an observation only, not a conclusion.
+
+---
+
+## 2027-01-01 (Completed the cputrace VA/PA audit: frame_lock/frame_unlock/init/deinit/set_base/start/stop and PA-carveout paths are fail-closed; no exploitable flaw found, and the earlier "region_remove" misidentification of the frame_unlock function is corrected)
+
+**The four unfinished-thread xrefs resolved cleanly.** The user-supplied addresses
+`0xfffffff0270d3a24`, `0xfffffff0270d3a90`, `0xfffffff0270d3be0`, and `0xfffffff0270d3c64` are all
+inside `FUN_fffffff0270d381c`. They are panic-argument setup instructions that use the string at
+file offset `0x3608` = `sptm_cputrace_va_frame_unlock` (the preceding `adrp/add` pairs are at
+`0xfffffff0270d3a1c/0xfffffff0270d3a20`, `...3a7c/3a80`, `...3bd4/3bd8`, `...3c5c/3c60`). They are
+not separate functions. With the corrected operation-table layout above, the record at
+`0xfffffff02701c8e0` is `[handler 0xfffffff0270d381c, flag 0, name offset 0x32a6 =
+SPTM_CPUTRACE_ENDPOINTID_VA_FRM_UNLOCK]`, and the handler's own strings include
+`sptm_cputrace_va_frame_unlock`. So the user's original label was right. My intermediate note
+calling `0xfffffff0270d381c` "region_remove, not frame_unlock" was wrong and is retracted: the
+function is the top-level `sptm_cputrace_va_frame_unlock` handler, and it contains inlined helper
+code whose assertion labels are `cputrace_va_locked_region_remove` and
+`cputrace_va_locked_frame_unlock`. The mirror function `FUN_fffffff0270d3c7c` is
+`sptm_cputrace_va_frame_lock` and contains inlined `cputrace_va_locked_region_add` /
+`cputrace_va_locked_frame_lock`.
+
+The complete 13-record CPUTRACE sub-table is now mapped (record address, name, handler):
+
+- `0xfffffff02701c838` `SPTM_CPUTRACE_ENDPOINTID_IS_MODE` -> `0xfffffff0270d4434`
+- `0xfffffff02701c850` `SPTM_CPUTRACE_ENDPOINTID_PA_CRV_ADDR` -> `0xfffffff0270d4420`
+- `0xfffffff02701c868` `SPTM_CPUTRACE_ENDPOINTID_PA_CRV_SIZE` -> `0xfffffff0270d440c`
+- `0xfffffff02701c880` `SPTM_CPUTRACE_ENDPOINTID_PA_SET_BASE` -> `0xfffffff0270d41f0`
+- `0xfffffff02701c898` `SPTM_CPUTRACE_ENDPOINTID_PA_START` -> `0xfffffff0270d4180`
+- `0xfffffff02701c8b0` `SPTM_CPUTRACE_ENDPOINTID_PA_STOP` -> `0xfffffff0270d4114`
+- `0xfffffff02701c8c8` `SPTM_CPUTRACE_ENDPOINTID_VA_FRM_LOCK` -> `0xfffffff0270d3c7c`
+- `0xfffffff02701c8e0` `SPTM_CPUTRACE_ENDPOINTID_VA_FRM_UNLOCK` -> `0xfffffff0270d381c`
+- `0xfffffff02701c8f8` `SPTM_CPUTRACE_ENDPOINTID_VA_INIT` -> `0xfffffff0270d3570`
+- `0xfffffff02701c910` `SPTM_CPUTRACE_ENDPOINTID_VA_DEINIT` -> `0xfffffff0270d3224`
+- `0xfffffff02701c928` `SPTM_CPUTRACE_ENDPOINTID_VA_SET_BASE` -> `0xfffffff0270d2eac`
+- `0xfffffff02701c940` `SPTM_CPUTRACE_ENDPOINTID_VA_START` -> `0xfffffff0270d2cbc`
+- `0xfffffff02701c958` `SPTM_CPUTRACE_ENDPOINTID_VA_STOP` -> `0xfffffff0270d2a60`
+
+`PA_START`, `PA_STOP`, and `PA_CRV_SIZE` were not emitted as standalone Ghidra functions in the
+batch decompile, so they were read directly from disassembly: `PA_CRV_SIZE` at `0xfffffff0270d440c`
+just returns `*(u64 *)(cputrace_instance + 0x20)`; `PA_START` at `0xfffffff0270d4180` writes 1 to
+`s3_5_c15_c11_2` if PA mode (+0x10) is set, else panics; `PA_STOP` at `0xfffffff0270d4114` writes 0
+under the same mode check.
+
+**State serialization is real, not a plain load/store.** Every VA operation acquires the cputrace
+guard with an atomic byte compare-and-swap (`casab wExpected=0, wDesired=(per_cpu_token_at_+0x1628
+<< 1) | 1, [instance+0x28]`), checks that the old value was 0, and on release re-reads the per-CPU
+token, verifies the guard byte matches `(token<<1)|1`, and only then clears it (disassembly at
+`0xfffffff0270d3884`, `...3ce4`, `...35bc`, `...3270`, `...2d08`, `...2aac`, `...2f0c`). A wrong
+token panics in `state_guard_release` rather than silently releasing someone else's guard.
+
+**VA frame lock/unlock invariants (fail-closed).**
+
+- `sptm_cputrace_va_frame_unlock` (`0xfffffff0270d381c`): requires first arg (region id) == 0,
+  validates `frame_vaddr` via `validate_cputrace_va_frame_vaddr`, requires VA mode (+0x11) set,
+  acquires the guard, requires `initialized_count` (+0x30) == 0, and asserts
+  `(region_start==0) == (region_size==0)`, both page-aligned (0x4000), `region_size >= 0x4000`,
+  no add overflow, and `region_start + region_size == frame_vaddr + 0x4000`. It then shrinks the
+  region by 0x4000 (zeroing region_start when the new size is 0), translates
+  `frame_vaddr` with `papt_to_phys` (`0xfffffff0270f325c`), requires the resulting FTE type to be
+  exactly `0x25` (`XNU_CPUTRACE_VA_BUFFER`), calls `set_page_pinned_state(fte, 1)` (which requires
+  the pin bit to currently be set, then clears it), releases the shared FTE reference
+  (`in_flight_ops -= 2` with nonzero/even checks), and releases the guard.
+- `sptm_cputrace_va_frame_lock` (`0xfffffff0270d3c7c`): same entry checks, guard, and
+  `initialized_count == 0`; translates vaddr, requires FTE type `0x25`, calls
+  `set_page_pinned_state(fte, 0)` (requires the pin bit currently clear, sets it), releases the
+  shared FTE reference, then translates `frame_vaddr` **again** and panics if the physical address
+  changed. Only after that does it update the region: if empty, start=vaddr, size=0x4000; otherwise
+  it requires the old region end == vaddr, adds 0x4000 with overflow checks, and stores both
+  fields. The double translation plus pin-state/refcount checks mean a concurrent remap causes a
+  panic rather than a silent bad pin.
+- The pin state itself is enforced by generic SPTM paths, not only by cputrace. `sptm_retype`
+  (`0xfffffff02710a90c`) checks the FTE pin bit (`fte+3` bit 1, unless the type policy at
+  `type_table[type]+0x32` bit 2 forces it to 1) and panics with violation code `0x1a` =
+  `VIOLATION_ILLEGAL_RETYPE_PINNED`. The unmap-region and unmap-disjoint entry stubs
+  (`0xfffffff0271101f8`, `0xfffffff027111224`) materialize, PACIA-sign, and pass a callback
+  pointer to `0xfffffff02710fdd0`; that helper performs the same pin-bit check and panics with
+  violation code `0x20` = `VIOLATION_ILLEGAL_UNMAP_PINNED`. (Violation-code table base is
+  `0xfffffff02701e8d8`, indexed by the low 24 bits of the error code; verified in the error
+  formatter at `0xfffffff027116338`.)
+
+**`validate_cputrace_va_frame_vaddr` (`0xfffffff027115958`) is a canonical-range check, not a
+missing bounds check.** It requires `frame_vaddr` 0x4000-aligned and `< 0xffffffffffffc000`. It
+then fetches the FTE for the global physical address `DAT_fffffff0270ae248` (the one-page CPU root
+table allocated at boot with type 8 in `0xfffffff0270f4a3c`), verifies type class 1, retrieves
+type-specific data index 2 (`&PTR_PTR_fffffff027023bd0[2]` -> `0xfffffff02701ed48`), and reads its
+`+0x60` field, which is `0x00007fffffffffff` in this binary. The assembly compares `vaddr` against
+`0xfffffffffffffffe - 0x00007fffffffffff = 0xffff7fffffffffff` and branches to the violation path
+when `vaddr <= 0xffff7fffffffffff`; therefore the allowed page-aligned range is
+`0xffff800000000000 .. 0xffffffffffffbfff`, i.e. the upper-half kernel VA range for this root
+table. That matches the same TSD field's use in the root-table VA-bounds helper at
+`0xfffffff02710fb08`. Earlier suspicion that using the global root-table FTE instead of the input
+vaddr was suspicious is resolved: the global is only used to retrieve the root table's VA-range
+limit.
+
+**The remaining VA operations.**
+
+- `VA_INIT` (`0xfffffff0270d3570`) and `VA_DEINIT` (`0xfffffff0270d3224`) require VA mode, take the
+  guard, validate cluster ID from `MPIDR_EL1` (`mpidr & 0xfe00 == 0`, `cluster_id =
+  (mpidr >> 8) & 1`, with assert `< CPUTRACE_NB_CLUSTERS`), check/set or check/clear the
+  per-cluster byte at `instance+0x38+cluster_id`, and increment/decrement `initialized_count`
+  with explicit add/sub overflow checks. INIT programs the CPUTRACE registers and waits on
+  `cputrace_tlbi_is_done()` with a 1 ms timeout; DEINIT refuses to proceed if the stream control
+  register `s3_5_c15_c11_2` is nonzero or `s3_5_c15_c10_6` bit 33 is set, after the count
+  decrement, and panics rather than continuing.
+- `VA_SET_BASE` (`0xfffffff0270d2eac`): requires first arg 0 and stream index `< 2`; the (0,0) pair
+  disables the stream by writing 0. Otherwise requires nonzero size, no addition overflow, base
+  0x4000-aligned, size 0x20000-aligned and `>= 0x20000`, canonical upper-half base
+  (`base >> 62 > 2`), and checks that the requested `[base, base+size)` lies inside the locked
+  region `[region_start, region_start+region_size)` without overflow. It then encodes and writes
+  the stream base into `s3_5_c15_c3_6` or `s3_5_c15_c3_7`.
+- `VA_START` (`0xfffffff0270d2cbc`) and `VA_STOP` (`0xfffffff0270d2a60`) require VA mode and the
+  current cluster's initialized flag, then write 1/0 to `s3_5_c15_c11_2`; they do not touch memory
+  addresses.
+
+**PA mode / carveout path.** `cputrace_bootstrap` (`0xfffffff0270d44bc`) reads the 32-bit device
+tree property `/chosen/apt-carveout-size-mb`. If nonzero, it allocates `size_mb << 6` contiguous
+16 KB frames of type `0x24` (`XNU_CPUTRACE_PA_BUFFER`) via `0xfffffff027100498` (count computed as
+`ubfiz x1, size_mb, #6`; size `size_mb << 20`), translates the first frame to a physical address,
+stores `carveout_start_paddr` at `instance+0x18` and `carveout_size` at `+0x20`, sets PA mode
+(`+0x10 = 1`, `+0x11 = 0`); if zero, sets VA mode (`+0x10 = 0`, `+0x11 = 1`).
+`PA_SET_BASE` (`0xfffffff0270d41f0`, self-name `sptm_cputrace_set_base`) requires PA mode,
+validates base/size inside `[carveout_start, carveout_start+carveout_size)` with no overflow, base
+128-byte aligned, size 128 KB aligned and `>= 128 KB`, base `< 2^42`, size `< 2^39`, and writes
+the encoded stream base to `s3_5_c15_c3_6`/`c3_7`; (0,0) writes 0. `PA_CRV_ADDR`/`PA_CRV_SIZE` just
+return `+0x18`/`+0x20`. So the PA path confines hardware trace writes to the allocated carveout
+frames.
+
+**Which mode is active on this device is still an unknown, with one useful data point.** I
+extracted `Firmware/all_flash/DeviceTree.v57ap.im4p` (68,878 bytes) from the local
+`iPhone18,3_27.2_24B119_Restore.ipsw`, decompressed it with `pyimg4` (LZFSE) to 365,632 bytes, and
+searched it: it contains the `apple-processor-trace` node with compatible
+`apple-processor-trace,t8150`, plus strings `supports-apt` and `carveout-memory-map`, but **no
+literal `apt-carveout-size-mb` string**. If that property is absent at runtime, SPTM's lookup
+returns zero and cputrace runs in VA mode (`+0x11 = 1`). However, iBoot could inject the property
+at boot, so the runtime value is not proven from the static device tree; it is noted plainly as an
+unknown rather than assumed.
+
+**Verdict for this thread: no exploitable flaw found in the cputrace subsystem.** The VA path
+pins pages with FTE type/refcount checks, rejects pin/unpin when the shared refcount is not exactly
+2, re-translates after pinning, checks canonical VA range and locked-region containment, and
+generic retype/unmap paths reject pinned pages with explicit violations. The PA path confines the
+trace stream to a properly allocated, type-0x24 carveout. Race windows fail closed with a panic
+rather than producing a silent bad pin or out-of-bounds trace write. Residual items not fully
+verified: whether `update_region`/`update_disjoint` permission changes on an already-pinned page
+are allowed (they do not unmap the page, so this does not appear to break the monitor's
+protection), the runtime value of `/chosen/apt-carveout-size-mb` on this exact device, and the
+hibernation-adjacent `sptm_cputrace_hib_wake` function (`0xfffffff0270d5d04`, which checks
+`initialized_count == 0` and both cluster flags clear before hibernating but was not the focus of
+this pass).
