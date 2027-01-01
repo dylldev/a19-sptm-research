@@ -10612,3 +10612,294 @@ All ten handlers were read by their corrected addresses:
   subtable was skipped by the old 8-byte-shifted walk" issue applies to the other groups: this
   pass covered NVMe; UAT/DART/SART/CPUTRACE/HIB first handlers still deserve an explicit read
   under their corrected addresses before claiming complete coverage.
+
+---
+
+## 2027-01-01 (decoded the SPTM 23-state/15-event transition table, the cross-domain hop gate, and audited all HIB group-10 handlers; also found the real TXM XNU-facing 56-command SVC dispatcher)
+
+This entry records two separate passes: (1) the SPTM state-machine/dispatch decode and the full
+SPTM_HIB group-10 audit that were pending from the prior pass, and (2) a new TXM finding that
+opens the main remaining attack surface: TXM's XNU-callable SVC command dispatcher has 56 numbered
+commands, not the small handful implied by the earlier `_txm_runtime_*` export review.
+
+**SPTM state machine and dispatch table (confirmed from the image).**
+
+- SVC entry `0xfffffff027103e88` enters the state machine at `0xfffffff027103420`.
+- There are 23 states, 0x0..0x16. The state-name table at `0xfffffff02701f6e8` contains 23
+  8-byte records whose low 32 bits are file offsets into the image string area (the high 32 bits
+  are `0x1`). Reading those strings gives the exact state list:
+  - 0 `STATE_SPTM_BOOTSTRAP`
+  - 1 `STATE_SK_BOOTSTRAP`
+  - 2 `STATE_TXM_BOOTSTRAP`
+  - 3 `STATE_SPTM_CALLED_BY_TXM_BOOTSTRAP`
+  - 4 `STATE_SPTM_CALLED_BY_SK_BOOTSTRAP`
+  - 5 `STATE_XNU`
+  - 6 `STATE_XNU_GUEST`
+  - 7 `STATE_XNU_HIB`
+  - 8 `STATE_TXM_CALLED_BY_XNU`
+  - 9 `STATE_TXM_SAVE_CONTEXT`
+  - 10 `STATE_TXM_CALLED_BY_SPTM`
+  - 11 `STATE_SPTM_CALLED_BY_XNU`
+  - 12 `STATE_SPTM_CALLED_BY_XNU_HIB`
+  - 13 `STATE_XNU_HANDLE_SPTM_EXCEPTION`
+  - 14 `STATE_SPTM_CALLED_BY_TXM`
+  - 15 `STATE_SPTM_CALLED_BY_SK`
+  - 16 `STATE_SK_CALLED_BY_XNU`
+  - 17 `STATE_SK_CALLED_BY_SPTM_HIB`
+  - 18 `STATE_SK_EXCEPTION`
+  - 19 `STATE_XNU_PANIC`
+  - 20 `STATE_PANIC_SPTM_CALLED_BY_XNU`
+  - 21 `STATE_DISPATCH_PANIC_SPIN`
+  - 22 `STATE_SPTM_REENTERED_BY_XNU`
+- The transition table is at `0xfffffff02701f818`, with a stride of `0x1e0` bytes per state and
+  `0x20` bytes per event (15 events, 0x0..0xe). Each `0x20`-byte record has q0 = next-state byte,
+  q1 = encoded action pointer (the action low 32 bits are a file offset; e.g. state 0 event 0 has
+  next state 2 and action `0x8040d7e1000ffa88`, state 0 event 1 has next state 1 and action
+  `0x8200d7e1000ffa74`), and q2/q3 = permission/flag fields.
+- The permission check is `(entry_permission >> caller_domain) & 1`, with the caller domain in
+  per-CPU state at `+0xb00`. The domain table bases derived from `0x103420` are:
+  - domain 1: `0xfffffff0270ae088`
+  - domain 2: `0xfffffff0270ae268`
+  - domain 0: `0xfffffff0270ad548`
+  - domain 3: `0xfffffff0270adae8`
+  - domain 4: `0xfffffff0270adcc8`
+- Transition-record flag bits as used by `0x103420`:
+  - bit 0: perform the endpoint lookup and permission check before calling the action.
+  - bit 1: cross-domain hop gate. It requires the per-CPU hop count at `+0xb38` to equal 1,
+    checks the physical/context pointer at `+0xb40` resolves to an FTE of type 0x2e (`'.'`), then
+    advances the per-CPU `+0xb40` pointer through `0xfffffff0270f2918` with the
+    `~0x100000-0x200000` selector. The hop handlers `0xfffffff0270b6c9c` and
+    `0xfffffff0270b6e5c` increment `+0xb38` and dispatch events 3/4.
+  - bit 2: trigger hop-count adjustment through `0xfffffff0271048d8(param_1, domain_byte)` and
+    `0xfffffff0270b6528`.
+- The cross-domain dispatch-command table is at `0xfffffff02701f508` with a 0x38-byte stride per
+  domain. In the static image:
+  - domain 1 commands: 0 -> `0xfffffff027104e50`, 4 -> `0xfffffff027104e30`,
+    5 -> `0xfffffff027104e0c`, 6 -> `0xfffffff027104dec`
+  - domain 2 commands: 0 -> `0xfffffff027104dd0`, 1 -> `0xfffffff027104d98`,
+    2 -> `0xfffffff027104d54`, 3 -> `0xfffffff027104d30`
+  - domain 3 commands: 0 -> `0xfffffff027104d14`, 1 -> `0xfffffff027104af4`,
+    2 -> `0xfffffff027104aac`, 3 -> `0xfffffff027104964`
+  - domain 0 and domain 4 entries are zero in the static image.
+  - `0xfffffff027104618(param_1, exec_mode)` selects `&DAT_fffffff0270ae020[exec_mode*0x40]`
+    and then one of those domain command entries.
+  - The known hop-path handlers `0xfffffff0270b7f0c`, `0xfffffff0270b7fbc`, and
+    `0xfffffff0270b6698` enter this path with exec_mode 2, 1, and 3 respectively.
+- Lower-EL event selectors at `0xfffffff02701f540..0xfffffff02701f5b8` map high selector nibbles
+  to state-machine events (observed entries include events 0xb, 0xa, 9, 5, 4, 3, and 2).
+- Low-byte special command handling before the normal event-2 path: low byte `0x1b` maps to event
+  0xc, `0x1c` to event 0xd, and `0x1e` to event 0xe. The `0x1e` path additionally requires
+  `DAT_fffffff0270adff0 & 1`; that byte is derived from the device-tree `/product` property
+  `has-virtualization` and the static DT does not contain that property (runtime iBoot injection
+  is not ruled out; see the guest-VM entries earlier in this log).
+- The generic operation/trampoline layer at `0xfffffff027103ba4` checks state-specific operation
+  flags before calling a group handler: state 0x16 (`STATE_SPTM_REENTERED_BY_XNU`) requires
+  operation-record flag bit 0, and state 0x14 (`STATE_SPTM_CALLED_BY_TXM`) requires flag bit 1
+  (violation panics with code 0x70). The HIB group-10 endpoint `0xfffffff0270d86c8` has flag
+  0x2, which is consistent with it being callable only in the `STATE_SPTM_CALLED_BY_TXM` path.
+
+**SPTM_HIB group 10 audit (group table 0xfffffff027023560, permissions 0x10, domain 4 only).**
+
+All six handlers were read at their corrected addresses:
+
+1. `HASH_HIBSEG_PAGE` `0xfffffff0270d71e8`
+   - Requires `DAT_fffffff0271240a8 == 2` and checks `DAT_fffffff027124138` against the segment
+     count `DAT_fffffff0270ac508` (panic on out-of-range).
+   - Validates per-segment bounds from `hibseg[1]`/`hibseg[2]`, checks the DRAM range globals at
+     `0xfffffff0270ae228..0xfffffff0270ae230`, calls `0xfffffff0270d74c8(paddr, 0)`, then
+     updates the segment/page counters.
+2. `HASH_PAGE` `0xfffffff0270d7930`
+   - Requires `DAT_fffffff0271240a8 == 3` (or 4 when the SHA-context type is not 2), then performs
+     an atomic `casab` from expected `(type == 2 ? 3 : 4)` to 1.
+   - Exact disassembly range check at `0xfffffff0270d7974..0xfffffff0270d798c`: it subtracts
+     `0x1000000000000` from the address and compares against `0xffff000000000001`, branching to
+     panic when `addr < 0x1000000000000 || addr >= 0xffff000000000000`. It also requires 0x4000
+     alignment and checks the immutable ranges at `0xfffffff0270ac530..0xfffffff0270ac538` and
+     `0xfffffff0270ac540..0xfffffff0270ac548`.
+   - Calls `0xfffffff0270d74c8(param_1, 1)`, which maps the caller's physical frame through PAPT,
+     skips hashing when the FTE type is 0, verifies SK-owned memory rules, copies a 16KB page into
+     scratch `DAT_fffffff0270ac4e8`, SHA-updates, and marks the FTE page-bit.
+3. `FINALIZE_HASH` `0xfffffff0270d7ac8`
+   - Requires state 3 or 4 (SHA-type dependent), hashes the final context, loops DRAM frames for
+     the page-bit FTE type, checks the exemption list at `0xfffffff0270ac550` / count
+     `0xfffffff0270ac518`, checks non-exempt pages against the locked ranges at
+     `0xfffffff0270acff8` / count `0xfffffff0270ad000` via `0xfffffff0270c1350`, requires per-page
+     SHA page-index consistency (`*piVar9`/`piVar9[1]`/`piVar9[2]`), requires SHA-context type 3,
+     and transitions state to 4.
+4. `FINALIZE_SK` `0xfffffff0270d7f58`
+   - Requires state 5; if `DAT_fffffff027126140` bit 12 (`0x1000`) is set, calls
+     `0xfffffff0270c72a0` (`SK_HIB_finish`) and requires return 0; wipes the 0x1c-byte buffer at
+     `DAT_fffffff0270ac4f8`/`DAT_fffffff027120c48`; requires SHA-context type 3; transitions state
+     to 6.
+5. `FINALIZE_IMAGE` `0xfffffff0270d80d0`
+   - Requires state 6; requires SHA-context type 4; checks `param_1` is 0x4000-aligned and inside
+     the DRAM range at `0xfffffff0270ae218..0xfffffff0270ae220`.
+   - Exact size check at `0xfffffff0270d815c..0xfffffff0270d8178` (`mov x9,#-0x4001; add x9,x19,x9;
+     cmn x9,#0x4000` style) restricts the low-32-bit size in `param_2` to 1..0x4000.
+   - Maps `param_1` through the PAPT physical-map path (`DAT_fffffff027121ae0` table), SHA-updates
+     `param_2` bytes, and transitions state to 7.
+6. `IOFILTER_PROTECTED_WRITE` `0xfffffff0270d86c8`
+   - Has operation flag 0x2 (so the generic dispatcher requires state 0x14 / called by TXM). It sets
+     the guard byte to 1, calls the already-audited write primitive `0xfffffff0270f09f8`, and
+     checks the guard state afterward.
+
+- `HIB_BEGIN` `0xfffffff0270d655c` was also re-read in this pass: it requires
+  `DAT_fffffff027120e20 & 1` and the DAIF bits; validates `param_2` in `0x21..0x40` and `param_1`
+  DRAM-aligned; calls `0xfffffff0270f03d0` to copy from the physical page, then applies the
+  per-page FTE type 0xb check and refcount operations.
+- `DAT_fffffff027120e20` is set from the device-tree `/hibernate/reg` handling when that property
+  is present. The static DT has a `hibernate` string at file offset 0x27b50 near
+  `cold-boot-after-hibernate`, `no-hibernate-sleep`, `region-base`, and `region-size`, but I did
+  not decode the exact `/hibernate/reg` node or its runtime values; iBoot injection is not ruled
+  out.
+- **Result:** no exploitable flaw found in HIB group 10 or HIB_BEGIN. Every handler is
+  state-guarded, bounds-checks its arguments, and fails closed (mostly by explicit panic).
+
+**TXM XNU-facing SVC command dispatcher: 56 numbered commands (new attack surface).**
+
+Earlier entries treated TXM's `_txm_runtime_*` exports as the main interface and found all 12 to be
+dead diagnostic stubs. This pass found the live interface:
+
+- TXM registers its two dispatch endpoints from `0xfffffff017033e50` by calling the TXM→SPTM
+  `REGISTER_DISPATCH_TABLE` wrapper `0xfffffff0170662cc`:
+  - slot 0 -> PAC-signed target `0xfffffff01703da24`, permissions 2 (XNU caller)
+  - slot 1 -> PAC-signed target `0xfffffff01703d890`, permissions 1 (SPTM caller)
+  - `0xfffffff01703da24` was disassembled and confirmed as the target of slot 0;
+    `0xfffffff017033e50` loads both addresses with `adrp/add` + `paciza` before the two wrapper
+    calls.
+- The XNU-callable slot-0 entry at `0xfffffff01703da24`:
+  - uses incoming x0 as a stack pointer (`mov sp, x0`), takes the low 32 bits of x16 as the
+    command ID (`and x0, x16, #0xffffffff`). Command ID 0 branches to `0xfffffff01703d8d4` (the
+    common return/restore path).
+  - requires the stack pointer to be 16KB-aligned (`(sp & 0x3fff) == 0`); otherwise it calls
+    `0xfffffff01708426c` with the message at `0xfffffff017006884`.
+  - sets `sp = (page & ~0x3fff) + 0x4000 - 0x400` (the page's top 0x400-byte frame at +0x3c00),
+    takes a one-byte `casb` lock at `sp+0x58` expecting 0 -> 1 (otherwise calls `0xfffffff01708426c`
+    with the message at `0xfffffff0170068b4`), clears `sp+0x4` and `sp+0x79`, sets `sp+0` to 1,
+    and when x18==0 sets `sp+0x79` and executes `svc #0x25` before the jump.
+  - branches to the command dispatcher `0xfffffff01703b138`.
+- Dispatcher `0xfffffff01703b138`:
+  - saves x0..x6 as the command arguments; x0 is the command ID, x1..x6 become the handler's
+    first six arguments (`x20`..`x25` in the switch cases).
+  - computes the per-CPU result-frame pointer via `0xfffffff01703dc28` (returns
+    `(local_stack_page & ~0x3fff) + 0x3c00`), then validates that stack page's FTE type is 0x2e
+    through `0xfffffff01703d22c(..., 0x2e)`.
+  - zeroes `[sp+0x18]`, checks `(command_id - 1) <= 0x37`, indexes a 56-entry 32-bit relative jump
+    table at `0xfffffff01703b684` with base address `0xfffffff01703b208`, and branches.
+  - commands 0x2e..0x33 (46..51) share the case at `0xfffffff01703b214` and return status 0x26;
+    invalid command IDs above 0x38 take the failure path at `0xfffffff01703b67c` (status 0xa1).
+  - handlers put result status/data into the stack frame at `+0x18`, `+0x20`, `+0x28`, `+0x30`
+    through `0xfffffff01703dc28`, and the common epilogues write the returned status at `[x19+8]`
+    and call `0xfffffff01703aec8`.
+- Command-to-handler mapping decoded from the jump table (handler address is the first routine
+  called by the corresponding case; labels are preliminary, inferred from strings/calls and not
+  all cores have been audited yet):
+
+  | cmd | case/call | preliminary meaning |
+  |---|---|---|
+  | 0x01 | `0x3b408` -> `0x3dc28` + globals at `0x17020390` | status/build info |
+  | 0x02 | `0x3b3a4` -> `0x3b764` | state/getter |
+  | 0x03 | `0x3b3c4` -> `0x3dc28` + globals | info getter |
+  | 0x04 | `0x3b31c` -> `0x39748` | version/string getter |
+  | 0x05 | `0x3b48c` -> `0x33f90` | enter lockdown mode |
+  | 0x06 | `0x3b4d0` -> `0x3b8dc` | restricted execution mode |
+  | 0x07 | `0x3b3fc` -> `0x3b7cc` | security-state operation |
+  | 0x08 | `0x3b504` -> `0x33b8c` | SecureChannel/developer-mode state |
+  | 0x09 | `0x3b370` -> `0x3b854` | SecureChannel/security state query |
+  | 0x0a | `0x3b4f4` -> `0x3b970` -> `0x36970(addr,0x4000,0x2a)` | validate 16KB page type 0x2a |
+  | 0x0b | `0x3b310` -> `0x3b9cc` -> `0x36aa8(0xb,...)` | query with 0xb tag |
+  | 0x0c | `0x3b350` -> `0x3ba28` -> `0x36364` | load trust cache (entitlement `com.apple.private.pmap.load-trust-cache`) |
+  | 0x0d | `0x3b4a8` -> `0x36720` | unload trust cache (entitlement `com.apple.private.pmap.unload-trust-cache`) |
+  | 0x0e | `0x3b2e8` -> `0x3bb44` -> `0x428a4` | crypto/allowlist lookup, mode 0..3, 16-byte output |
+  | 0x0f | `0x3b3b0` -> `0x3bc54` -> `0x41ec4` | crypto/allowlist check, 1-byte output |
+  | 0x10 | `0x3b2c0` -> `0x3bd58` -> `0x42618` | crypto/allowlist lookup/presence |
+  | 0x11 | `0x3b448` -> `0x3bdfc` -> `0x30278` | Image4 object creation from `{base,size}` |
+  | 0x12 | `0x3b4dc` -> `0x3bebc` -> `0x30430` | Image4 operation with optional 0x40-byte input |
+  | 0x13 | `0x3b570` -> `0x3bf90` -> `0x304d8` | Image4 getter, two qwords |
+  | 0x14 | `0x3b478` -> `0x3bfec` -> `0x305f0` | combine type-0x34 + type-0x33 objects |
+  | 0x15 | `0x3b498` -> `0x3c034` -> `0x3070c` | Image4 getter with magic-status filtering |
+  | 0x16 | `0x3b53c` -> `0x3c068` -> `0x3441c` | Image4/manifest operation |
+  | 0x17 | `0x3b590` -> `0x3c140` -> `0x346dc` | entitlement deceleration (`unable to decelerate entitlements`) |
+  | 0x18 | `0x3b390` -> `0x3774c` + `0x3489c` | Image4 operation on type-0x34 object |
+  | 0x19 | `0x3b380` -> `0x3c19c` -> `0x349d4` | Image4 operation returning two qwords |
+  | 0x1a | `0x3b5d8` -> `0x35528` | length-checked operation (`arg <= 0x60`) |
+  | 0x1b | `0x3b2a0` -> `0x3c1fc` -> `0x33f50` | query returning object/pointer |
+  | 0x1c | `0x3b5a0` -> `0x3c244` -> `0x355c0` | entitlement `com.apple.private.enable-swift-playgrounds-validation` |
+  | 0x1d | `0x3b5b4` -> `0x3c320` -> `0x3578c` | entitlement `com.apple.private.amfi.can-load-cdhash` |
+  | 0x1e | `0x3b510` -> `0x3c3fc` -> `0x35874` | AMFI/code-signing operation |
+  | 0x1f | `0x3b668` | returns 0 (no-op) |
+  | 0x20 | `0x3b438` -> `0x3c518` -> `0x34d88` | Image4 operation on type-0x34 object |
+  | 0x21 | `0x3b524` -> `0x3774c` + `0x34ee4` | Image4 operation |
+  | 0x22 | `0x3b300` -> `0x3c570` -> `0x35164` | entitlement acceleration (`unable to evaluate/accelerate entitlements`) |
+  | 0x23 | `0x3b2ac` -> `0x3c5d8` -> `0x3229c` | operation taking a 16-bit first arg |
+  | 0x24 | `0x3b270` -> `0x380a0` + `0x32370` | AMFI/code-signing on type-0x36 object |
+  | 0x25 | `0x3b284` -> `0x380a0` + `0x32688` | AMFI/code-signing on type-0x36 object |
+  | 0x26 | `0x3b234` -> `0x3c63c` -> `0x3318c` | dynamic-codesigning/JIT entitlement operation |
+  | 0x27 | `0x3b5c8` -> `0x3c6ac` -> `0x3318c` | same family as 0x26 |
+  | 0x28 | `0x3b554` -> `0x380a0` + `0x33274` | AMFI/code-signing operation |
+  | 0x29 | `0x3b33c` -> `0x380a0` + `0x33590` | `research.com.apple.license-to-operate`/`get-task-allow` |
+  | 0x2a | `0x3b45c` -> `0x380a0` + `0x333a4` | `com.apple.private.cs.debugger` / debug mapping |
+  | 0x2b | `0x3b580` -> `0x3c6f8` -> `0x3299c` | code-signing operation |
+  | 0x2c | `0x3b224` -> `0x3c784` -> `0x33668` | code-signing getter, one qword |
+  | 0x2d | `0x3b2d0` -> `0x3c7dc` -> `0x3d5c4` | operation with error path through `0x3d5c4` |
+  | 0x2e-0x33 | `0x3b214` | unsupported, status 0x26 |
+  | 0x34 | `0x3b654` -> `0x3c848` -> `0x3d5c4` | same family as 0x2d |
+  | 0x35 | `0x3b644` -> `0x3d5bc` -> `0x3ce34`/`0x3cc64` | provider lookup/remove |
+  | 0x36 | `0x3b254` -> `0x3c8b4` -> `0x3d5c4` | same family as 0x2d |
+  | 0x37 | `0x3b608` -> `0x3c980` -> `0x3d6b0` | provider operation |
+  | 0x38 | `0x3b61c` -> `0x3ca14` -> `0x3d73c` | provider operation with 16-bit first arg |
+
+- Initial validation notes from the handler wrappers (these are concrete, not guesses):
+  - Command 0x0c (trust-cache load) wrapper `0x3ba28` validates two `{base,size}` pairs:
+    nonzero base, size rounding to 16KB without overflow, base 16KB-aligned, and
+    `base+rounded_size` no overflow; it then calls `0x36364(arg1, &range1, &range2)`. On success
+    it sets result state=1 and stores `0x3853c(arg3)` in `+0x20`. `0x3853c` was disassembled:
+    it returns `fcn(0x39758)^1` for nonzero `x0` (`0x39758` currently returns 0), and returns 0
+    for x0==0. The actual load logic and entitlement check are in `0x36364`.
+  - Command 0x0d (trust-cache unload) reaches `0x36720`, whose code references
+    `com.apple.private.pmap.unload-trust-cache`; not yet fully audited.
+  - Commands 0x0e/0x0f/0x10 use a global context at `0xfffffff017020390+0x70` and a linked
+    list/table of four certificate/algorithm-family records. `0x428a4` dispatches by a mode
+    argument (0..3); `0x4273c` walks a record list and calls `0x4249c`; `0x4249c` dispatches to
+    `0x41fb4`, `0x420dc`, `0x42270`, or `0x41cc0`, which do sorted/binary searches over tables of
+    20-byte hashes with per-entry strides 0x14, 0x16, 0x18, or 0x32. `0x41ec4` tries the
+    mode-2 and mode-1 paths and then extracts a byte from the result via `0x429c0`.
+  - Commands 0x11..0x19 and 0x20..0x22 use the Image4 object validators:
+    - `0xfffffff0170372a4(ptr)` validates/acquires a page with FTE type 0x33 and bounds the
+      offset within the object (base must be non-null, pointer plus 16KB no overflow, pointer
+      16KB-aligned; the returned object pointer is required inside the first 0x800 bytes of that
+      page, with additional per-validator size limits).
+    - `0xfffffff01703774c(ptr)` does the same with expected type 0x34.
+    - `0xfffffff0170380a0(ptr)` does the same with expected type 0x36.
+    - `0xfffffff01703d22c` is the underlying object/FTE check; it passes the expected type to
+      `0xfffffff01703af30` and panics (0x39970) on mismatch.
+  - Command 0x12 wrapper `0x3bebc` accepts an optional 0x40-byte input: if arg3 is nonzero it
+    requires exactly 0x40, validates arg2 nonzero/no overflow, and copies 0x40 bytes from arg2
+    into a stack buffer before calling `0x30430` with the type-0x33 object.
+  - Command 0x14 wrapper `0x3bfec` validates both a type-0x34 object and a type-0x33 object
+    before tail-calling `0x305f0`.
+  - Command 0x1b reference count / object-query helper `0x3c1fc` returns status 8 when
+    `0x33f50` returns null, otherwise fills two qwords.
+  - Several AMFI wrappers use a type-0x36 object (`0x380a0`) and then call core functions that
+    reference the classic code-signing entitlements (`dynamic-codesigning`,
+    `com.apple.developer.cs.allow-jit`, `get-task-allow`,
+    `com.apple.private.cs.debugger`, `research.com.apple.license-to-operate`). Their deeper
+    validation has not yet been read end-to-end.
+
+**What remains unknown from this pass.**
+
+- The TXM command wrappers identify the attack surface and argument conventions, but the cores
+  for the security-relevant commands (trust-cache load/unload, Image4 commands 0x11..0x19 and
+  0x20..0x22, AMFI commands 0x24..0x2c, provider commands 0x2d..0x38) still need line-by-line
+  audits. No exploitable flaw is claimed in TXM yet.
+- The Image4 object validators are checked only at the page/object-pointer level here; I did not
+  yet prove whether an XNU caller can keep a stale object reference across a free/reallocation,
+  or whether the object's internal lengths are revalidated before every use.
+- I did not resolve the runtime presence or value of `/hibernate/reg` or `has-virtualization` in
+  iBoot-injected DT. The static DT absence is a static fact only.
+- Formal race/symbolic safety of the SPTM hop-count gate and state machine is still not proven by
+  a model check; the auditing remains manual code review.
+- Tooling note: REA's CLI Hopper provider is blocked by missing macOS Apple Events permission
+  (`com.apple.security.automation.apple-events`), but local `r2` 6.2.6 with the installed
+  r2ghidra plugin (`pdg`) works offline on the TXM binary. The 56-entry TXM mapping above was
+  obtained from direct disassembly and `r2` decompilation.
