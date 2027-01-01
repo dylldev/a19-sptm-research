@@ -11042,3 +11042,435 @@ dead diagnostic stubs. This pass found the live interface:
   from `0x30178` in the command-0x12 path) also still needs its own read. Object lifetime,
   concurrent-command races, and stale-pointer reuse across free/reallocation are not yet proven
   safe. No exploitable flaw in TXM is claimed from this pass.
+
+## 2027-01-01 (Re-verification pass against the binaries: corrected SPTM/TXM claims, closed the trust-cache null-entitlement mode lead, and decoded the Image4 dispatch ops 0/3/4/6, nonce slot table/state machine, and unentitled state setters; no monitor bypass proven)
+
+**Scope and bottom line.** This pass re-read the instructions behind the claims that
+had been flagged as uncertain or wrong in the prior audit entries, plus the
+security-relevant Image4/trust-cache paths discussed in the last entry. The
+corrections below replace the earlier statements. Historical entries that were
+not touched here were not all re-disassembled line by line in this pass. The user
+confirmed that the Terminus kernel read/write primitive works on the phone; that
+does not change any static conclusion here. No exploitable flaw in SPTM or TXM is
+proven by this pass.
+
+**Corrections to earlier SPTM claims (all verified at the instruction level).**
+
+- **HACR_EL2 is caller-influenced; HCRX_EL2 is caller-influenced.** The earlier
+  text said SPTM "sets `HACR_EL2` from a fixed internal pattern, not a caller
+  value at all." That is wrong. In the guest-entry path:
+  - `0xfffffff027113e1c` `mov x20, x3` and `0xfffffff027113e20`
+    `mov x21, x2` preserve the caller's third and second arguments.
+  - `0xfffffff027113e58` executes `msr hcrx_el2, x21` (gated on the flag at
+    `0xfffffff0270ae202` bit 0).
+  - `0xfffffff027113e68`-`0x113e70` executes `mov x9, #0x041f000000000000;
+    orr x9, x9, x20; msr hacr_el2, x9`.
+  So `HACR_EL2` is `arg3 | 0x041f000000000000`, not a fixed pattern, and
+  `HCRX_EL2` is `arg2` when the feature flag allows it. The permission model
+  still comes from the caller's authority and the surrounding checks; the claim
+  that the register was a constant was incorrect.
+- **Pin-policy byte is at `+0x31`, not `+0x32`.** At `0xfffffff02710aac0` the
+  code executes `ldrb w10, [x10, #0x31]`, then `tbnz w10, #2, ...`. The
+  "type policy forces the pin bit" logic is therefore at `type_record+0x31`
+  bit 2, not `+0x32`.
+- **`HASH_PAGE` range check was inverted in the log.** At
+  `0xfffffff0270d7974`-`0xd7984`:
+  - `mov x8, #-0x1000000000000` (= `-0x1000000000000`)
+  - `mov x9, #-0xffffffffffff` (= `0xffff000000000001`)
+  - `add x8, x0, x8` (= `addr - 0x1000000000000`)
+  - `cmp x8, x9; b.lo 0xfffffff0270d79fc` (panic path)
+  This accepts exactly `0x1..0xffffffffffff` and panics for `addr == 0` and for
+  `addr >= 0x1000000000000`; the following `and x8, x0, #0x3fff; cbnz` requires
+  16 KB alignment. The previous "panics if `addr < 0x1000000000000 ||
+  addr >= 0xffff000000000000`" was backwards.
+- **`HIB_BEGIN` page-count bound was inverted in the log.** At
+  `0xfffffff0270d65e4`-`0xd65ec`:
+  - `sub w8, w1, #0x21`
+  - `cmn w8, #0x21`
+  - `b.ls 0xfffffff0270d70bc`
+  The branch to `0xd70bc` (which reaches the `mov w0, #0xa; bl 0x116418` panic
+  at `0xd70fc`) is taken for `param_2 > 0x20` and for `param_2 == 0`; the
+  accepted range is `0x1..0x20`, not `0x21..0x40`.
+- **`FINALIZE_IMAGE` size check address and width were wrong in the log.** The
+  check is at `0xfffffff0270d814c`-`0xfffffff0270d8158` and operates on the full
+  64-bit `x19` (not the low 32 bits):
+  - `mov x9, #-0x4001`
+  - `add x9, x19, x9`
+  - `cmn x9, #4, lsl #12`
+  - `b.lo 0xfffffff0270d82d0`
+  This accepts `1..0x4000` and panics for `0` and for `> 0x4000`. The previous
+  `0xd815c..0xd8178`/low-32-bit description was wrong.
+
+**Corrections to earlier TXM claims (all verified against TXM, base
+`0xfffffff017004000`).**
+
+- **`0x3af30` is a no-op; the type compare is in `0x3d1ec`.** `0x3af30` is
+  exactly `bti c; ret`. `0x3d22c` copies a 0x18-byte range descriptor, calls
+  `0x3cf14`, and tail-calls `0x3d1ec` with `x2` = expected type. `0x3d1ec`
+  calls `0x3cfd0` (which obtains the actual FTE type through `0x3af10`), then
+  calls the no-op `0x3af30` with `x1` = expected type, then compares the actual
+  type in `w0` against expected `w19` at `0x3d20c` and panics with code 7 at
+  `0x3d220` on mismatch. So `0x3af30` is not the checker and does not "pass the
+  expected type" anywhere; the compare is explicit in `0x3d1ec`.
+- **The Image4 object validators are full-page stride/alignment checks, not a
+  "first 0x800 bytes" bound.** `0x372a4` (type `0x33`), `0x3774c` (type `0x34`),
+  and `0x380a0` (type `0x36`) all require a non-null 16 KB-aligned base, no
+  16 KB addition overflow, and a one-page descriptor validated by `0x3d22c`.
+  They then take `offset = ptr & 0x3fff` and enforce:
+  - type `0x33`: offset is a multiple of `0x210`, with a `0x3df0` bound;
+  - type `0x34`: offset is a multiple of `0x158`, with a `0x3ea8` bound;
+  - type `0x36`: offset is a multiple of `0x70`, with a `0x3f90` bound.
+  I enumerated all offsets 0..0x3fff against the exact magic-multiply/rotate and
+  bounds constants; the passing offsets are the exact stride multiples (last
+  passing offsets `0x3de0`, `0x3dd0`, `0x3f70`). The earlier "inside the first
+  0x800 bytes" statement is retracted.
+- **Command `0x1a` is a one-time 0x61-byte pointer copy, not a `<= 0x60`
+  length check.** In the wrapper `0x3b5d8`, after the pointer+0x61 overflow
+  check, the code is `mov w8, #0x61; cmp w8, #0x60; b.le 0x3b600`, a constant
+  comparison that can never branch. It unconditionally calls `0x35528(ptr)`.
+  `0x35528`:
+  - rejects a null pointer (panic `0x40`) and `ptr+0x61` overflow (panic `0x42`);
+  - atomically claims a one-time flag at `0x170203f0+0x83c` (if already set,
+    panic `0x55`);
+  - copies exactly `0x61` bytes from the caller pointer into the TXM global at
+    `0x170203f0+0x83e` and sets the done byte at `+0x83d`.
+  So the old table's "length-checked (`arg <= 0x60`)" description was wrong.
+- **Command jump-table core corrections.** The 56-entry table is 1-based
+  (`sub w16, w26, #1` at `0x3b1e8`). The earlier table row for `0x26` was
+  wrong, and several rows stopped at a wrong helper:
+  - `0x26`: `0x3b234` -> `0x3c63c` -> **`0x32b38`** (not `0x3318c`).
+  - `0x27`: `0x3b5c8` -> `0x3c6ac` -> `0x3318c` (correct).
+  - `0x2d`: `0x3b2d0` -> `0x3c7dc` -> **`0x3d2b8`** (not `0x3d5c4`).
+  - `0x34`: `0x3b654` -> `0x3c848` -> **`0x3d5b4`** -> `0x6f790` (not
+    `0x3d5c4`).
+  - `0x35`: `0x3b644` -> `0x3d5bc` -> **`0x6f834`**; `0x3d5bc` is a two
+    instruction thunk to `0x6f834`, not a call into `0x3ce34`/`0x3cc64`.
+  - `0x36`: `0x3b254` -> `0x3c8b4` -> `0x3d5c4` (correct).
+  - `0x37`: `0x3b608` -> `0x3c980` -> `0x3d6b0` (correct).
+  - `0x38`: `0x3b61c` -> `0x3ca14` -> `0x3d73c` (correct).
+- **Trust-cache unload entitlement string.** The string at
+  `0xfffffff01700556a` is `com.apple.private.unload-trust-cache`, not
+  `com.apple.private.pmap.unload-trust-cache`. The load string at
+  `0xfffffff017005542` is `com.apple.private.pmap.load-trust-cache`.
+- **Trust-cache load entitlement is conditional on the mode's qualifier, and
+  the null-qualifier modes are rejected later.** `0x36364` indexes the mode
+  table at `0xfffffff0170200f0` with stride `0x18` and loads the qualifier
+  pointer at `+0x10`. If it is NULL (modes `0x4`, `0x6`, `0x9`, `0xb`), it jumps
+  directly to `0x364f8`, skipping `0x32a60`. If non-NULL, it checks the boot
+  byte at `global+0x2d8`, and otherwise calls
+  `0x32a60(NULL, "com.apple.private.pmap.load-trust-cache", qualifier)`;
+  `0x32a60` returns 1 on success and 0 on failure (`tst w20,#0xff00; cset eq`),
+  and a 0 result goes to the error path at `0x3661c`. I confirmed all four NULL
+  qualifier by dumping the mode table: modes `0x4`, `0x6`, `0x9`, `0xb` have
+  qualifier `0x0`; every other mode in `0x3..0x1b` has a string qualifier.
+  **However, this is not a load bypass.** After the entitlement block, load
+  calls `0x42d04`, which calls `0x41990` with the mode. `0x41990` indexes a
+  second mode table at `0xfffffff017020678` (stride `0x18`, indexed by mode),
+  loads `ldrh w27, [entry]`, and if it equals `0xffff` returns status
+  `0x52902` (`mov w0,#0x2902; movk w0,#5,lsl#16` at `0x41aa0`). The entries for
+  modes `0x4`, `0x6`, `0x9`, `0xb` are exactly `w0=0xffff`; modes `0x3`, `0x5`,
+  `0x7`, `0x8`, `0xa`, `0xc..0x1b` have non-`0xffff` values. Therefore the
+  null-entitlement branch for modes 4/6/9/11 is dead-ended by the parser's
+  mode validation and does not create a trust-cache object. This closes that
+  lead; it should not be cited as an exploit.
+- **Trust-cache `0x42d04` mode acceptance, including a special mode 0x19
+  path.** After `0x41990` succeeds, `0x42d04` accepts:
+  - modes `0x4..0x18` and `0x1a..0x1b` through `0x42e20`;
+  - mode **`0x19`** through a distinct path at `0x42ea8`, which sets
+    `x0 = [manager+0x20]+8` before calling `0x425e0` (instead of
+    `[manager+0x20]`);
+  - mode `0x3` only if byte `[manager+9] & 1` is set (`0x42e9c`-`0x42ea4`).
+  Other modes fail. (My working notes had briefly treated `0x19` as rejected;
+  the instruction at `0x42e88` actually branches to the special acceptance
+  path at `0x42ea8`, so `0x19` is accepted.)
+- **`0x3853c` logic was reported inverted.** Exact instructions at `0x3853c`:
+  - `x0 == 0` -> returns 0;
+  - `1 <= x0 <= 0x2000` -> calls `0x39758` (which returns 0) and returns
+    `w0 ^ 1`, i.e. 1;
+  - `x0 > 0x2000` -> returns 0.
+  This matches its use in `0x3441c`: 1 selects the bucket allocation path for
+  `1..0x2000`; 0 selects the rounded caller-range path for larger sizes.
+- **Command `0x17` (`0x346dc`) requires no attached child and wipes 0x130
+  bytes, not 0x114.** `0x346dc` calls `0x48244(&ctx, &out)`; at `0x3472c`, if
+  `out != NULL` it takes the branch to `0x34848`, which immediately sets
+  `w0=0x57` and goes to the panic path. It therefore does not "obtain and free
+  the attached type-0x33 object"; an attached child causes panic `0x57`. It then
+  uses `0x486a4` and optional `0x74978`/`0x74b7c`, obtains `{buffer,len}` via
+  `0x4826c`, releases a type-0x3b range with `0x3ce34` or frees a bucket with
+  `0x38e38`, and zeroes the full **0x130-byte** context at object+0x28..+0x157
+  (`0x347e0`-`0x34804`, not 0x114 bytes).
+- **Command `0x16` result layout.** `0x4826c` is an internal getter that copies
+  `{buffer,len}` out of the parse context into a stack pair. The command-0x16
+  wrapper `0x3c068` then stores:
+  - result+0x18 = state `3`, result+0x20 = type-0x34 object pointer;
+  - result+0x28 = buffer, result+0x30 = length (`0x3c0f8`-`0x3c100`).
+  The earlier sentence "the `{buffer,len}` result is returned to XNU via
+  `0x4826c`" was imprecise: the wrapper places both qwords in the SVC result
+  object at those offsets. The parser-length behavior is confirmed: for size
+  `1..0x2000`, only `size` bytes are copied into a bucket and the bucket
+  capacity (`0x400`/`0x800`/`0x1000`/`0x2000`) is passed to `0x47a40`; for size
+  `> 0x2000`, the caller range is rounded up to 16 KB and retyped `0x2a->0x3b`,
+  and the rounded length is passed.
+- **Bucket free lists are per size and the header check is 8 bytes.** The four
+  bucket allocators use separate free-list heads:
+  - `0x38680` (type `0x37`, 0x400): `0xfffffff017088370`
+  - `0x3886c` (type `0x38`, 0x800): `0xfffffff017088390`
+  - `0x38a58` (type `0x39`, 0x1000): `0xfffffff0170883b0`
+  - `0x38c44` (type `0x3a`, 0x2000): `0xfffffff0170883d0`
+  On pop, the allocator zeroes 16 bytes at block+0 (`stp xzr,xzr,[x21]`), then
+  checks that **8 bytes** at block+0x10 are zero via `0x40998(block+0x10,
+  zero8, 8)`; a nonzero result panics with code `0x3d`. The previous "checks
+  the block's 16-byte header consistency at [block+0x10]" was wrong.
+- **AMFI commands `0x24`, `0x25`, `0x2b`, `0x2c` are not entitlement checks.**
+  A full call scan of each core found:
+  - `0x28` (`0x33274`) calls the JIT/dynamic-codesigning entitlement helper
+    `0x3318c` (its own body ends at `0x333374`; the `0x32a60` call at `0x333f4`
+    belongs to the next function, `0x333a4`);
+  - `0x29` (`0x33590`) calls `0x32a60` twice;
+  - `0x2a` (`0x333a4`) calls `0x32a60`;
+  - `0x24` (`0x32370`), `0x25` (`0x32688`), `0x2b` (`0x3299c`), and
+    `0x2c` (`0x33668`) contain no call to `0x32a60` or `0x3318c`. They are
+    state/setter/getter operations over a validated type-0x36 object (with
+    lock/refcount/range guards), not entitlement checks. The earlier "all
+    enforce their entitlement checks" statement is retracted.
+- **CodeDirectory magic typo.** The immediates at `0x45cd4`/`0x45cd8` and
+  `0x45d34`/`0x45d38` are `mov w3, #0xc02; movk w3, #0xfade, lsl #16`, i.e.
+  `0xfade0c02`. The earlier text wrote `0xfadec02` (missing a zero). Also the
+  repo's addresses `0x350a00` and `0x350a64` are correct; the shorthand
+  `0x35a00`/`0x35a64` in the audit note omitted a zero.
+- **Stage-2 authentication flag is a classification byte, not a bare boolean.**
+  `ctx+0x111` receives a small classification value:
+  - `0x469ac` stores a byte from the static pair table at
+    `0xfffffff01700b160` (`01 09 02 08 03 07`), i.e. candidate type 1->9,
+    2->8, 3->7, after the allowlist callback matches;
+  - `0x46564` stores value 5 on its path;
+  - the config `+0xc8` bit-0 branch at `0x47de0` stores 0xa, or 5 when
+    `ctx+0x2a` bit 0 is set and the CodeDirectory flags bit 1 is clear.
+  `0x47d74` returns status 2 after setting the byte. Stage 3 loads `ctx+0x111`
+  into `w20` and treats it as the classification. The earlier "only after one
+  of these authenticated paths succeeds is ctx+0x111 set" is directionally
+  right for the authenticated paths, but the byte is not a single success bit,
+  and the config+0xc8 path (still boot-zeroed with no writers) sets it without
+  CMS.
+- **Command `0x0b` is an object allocator, not a tag query.** `0x3b310` ->
+  `0x3b9cc` calls `0x36aa8(0xb, &out)`, which allocates an object; if non-null
+  it stores state 1 and the object pointer at result+0x18/+0x20, else it
+  returns status 7. The prior table's "query with 0xb tag" was wrong.
+
+**New verified map: Image4 dispatch (command `0x2d`).**
+
+- **Reachability and framing.** Command `0x2d` wrapper `0x3c7dc` checks only
+  that arg2 and arg3 are nonzero and that `arg2+arg3` does not overflow, then
+  tail-calls `0x3d2b8(selector=arg1, buf=arg2, len=arg3)`. There is no
+  entitlement check in this wrapper or in `0x3d2b8`.
+  `0x3d2b8`:
+  1. selects a handler through `0x68430`, which indexes the fixup-pointer table
+     at `0xfffffff017029ca0` with selectors `0..6` (valid entries: 0 ->
+     `0x68454`, 3 -> `0x68578`, 4 -> `0x686f8`, 6 -> `0x6883c`; entries 1, 2,
+     5 are NULL and panic through the `"image4 dispatch: handler: %llu"`
+     assertion at `0x3d55c` -> `0x39764`);
+  2. fetches the expected length through `0x68948`, which indexes
+     `0xfffffff01701cd38` with the same selectors: `{0x40, -1, -1, 0x2c, 8, -1,
+     0x10}`; requires the caller's length to match exactly, else panics at the
+     length-mismatch assertion `0x3d56c`;
+  3. zeroes a stack buffer and copies exactly the expected bytes from the
+     caller pointer into that stack buffer;
+  4. invokes the handler through a PAC-signed branch with
+     `(selector, stack_buf, length, 0, 0)`. The handlers therefore see a
+     length-checked stack copy, not the raw caller pointer (they copy it again
+     inside `0x6896c`). The switch also contains branches for selectors 1, 2,
+     and 5 (selector 5 has an inline range-validation block), but those are
+     unreachable in this build because `0x68430` returns NULL for them before
+     the switch.
+- **Op 0 (`0x68454`, selector 0, length `0x40`) — one-shot release-type blob.**
+  `0x68454` gets the module context, calls `0x68d98` to obtain the state
+  object, then calls `0x68bd8(state_obj, stack_buf)`. `0x68bd8`:
+  - requires `[state_obj+0x138] == NULL`, else returns status `0x25`
+    (one-shot);
+  - requires `state+0x140 + 0x40 <= state+0x180`;
+  - copies 0x40 bytes to `state+0x140` via `0x40b80` and stores the pointer
+    `state+0x140` at `state+0x138`.
+  The log string at `0xfffffff017008276` is `"set release type"`. No
+  entitlement check is present. I did not find a TXM reader of the
+  `state+0x138` pointer in the static scan; its consumer remains unknown.
+- **Op 3 (`0x68578`, selector 3, length `0x2c`) — one-shot nonce proposal.**
+  The handler copies the 0x2c input, requires the upper 32 bits of input qword
+  0 to be zero (so the handle is the low 32 bits), looks up the slot with
+  `0x67b48`, gets the slot's state record (`[state_getter+0x20]`), and checks
+  `[state_record+0x28]`. If nonzero it returns status `0x25`; this is a
+  one-shot guard **per slot state record**. If NULL:
+  - stores `(input_byte[8] & 0x7f)` as a 32-bit word at state record+1
+    (bytes +2..+4 become zero);
+  - copies 16 bytes from input offset `0x0c` to state record+5;
+  - copies 16 bytes from input offset `0x1c` to state record+0x30 and stores
+    `state_record+0x30` at state_record+0x28.
+  The last 16 bytes (at the pointer stored in +0x28) are the "produced" nonce
+  that `0x6958c` later requires the caller to reproduce. No entitlement check
+  is present in op3.
+- **Op 4 (`0x686f8`, selector 4, length `8`) — entitlement-gated nonce roll.**
+  The handler copies 8 bytes, requires the upper 32 bits zero, looks up the
+  slot, takes the slot descriptor's entitlement string at `[descriptor+0x38]`
+  (the 12 slot strings are listed below), and calls `0x666a4(entitlement)`.
+  `0x666a4` calls `0x32a60(0, entitlement, 0)` (and returns `w0 ^ 1`), so op4
+  requires the corresponding entitlement. On success it calls
+  `0x67d8c(slot)` and `0x67e60`, which ORs bit 1 (`|= 2`) into the 32-bit flags
+  at state record+1. Failure logs `slot[%s]: caller not entitled to roll
+  nonce: %d` at `0xfffffff017007de2`.
+- **Op 6 (`0x6883c`, selector 6, length `0x10`) — one-shot boot UUID.**
+  `0x6883c` copies 0x10 bytes and calls `0x68c5c(state, input)`. `0x68c5c`
+  loads `[ctx+0x18]`, requires the `u16` at `state+0x1d0` to be zero (else
+  returns status `0x25`), copies 0x10 bytes from input to `state+0x180`, and
+  stores `1` as a 16-bit value at `state+0x1d0`. No entitlement check is
+  present. The log string at `0xfffffff017008287` is `"set boot uuid"`.
+- **Important open point about ops 0/3/6.** These three handlers are reachable
+  from cmd `0x2d` without an entitlement check and mutate one-shot state
+  (release type, nonce proposal, boot UUID). Whether they are usable at runtime
+  depends on whether boot/XNU has already consumed each one-shot guard
+  (`state+0x138`, per-slot `state_record+0x28`, `state+0x1d0`). The TXM binary
+  alone cannot prove that. In particular, op3 writes a caller-supplied 7-bit
+  flag word at state+1, including bit 1 — the same bit op4 sets after its
+  entitlement check; the later state machine `0x680c0` consumes/clears bits
+  based on flag bits 1 and 2, so the security meaning of setting bit 1 via op3
+  is not established from TXM alone.
+
+**Slot descriptor table and slot objects (verified).**
+
+- The table at `0xfffffff01702a4d0` has stride `0x68`. Records 0..11 are the
+  12 nonce slots; each record's name is a fixup pointer at +0, the 64-bit tag
+  is at +8, the container/context field is at +0x28, flags/kind fields are at
+  +0x30/+0x40, the entitlement string fixup pointer is at +0x38, the nonce
+  length is `0x10` at +0x48, a threshold is at +0x50, and callbacks are at
+  +0x58/+0x60. The handles used by op3/op4 are the low 32 bits of the tag
+  (`0x67b48` compares `w8 = [descriptor+8]` with the handle).
+  | rec | name | tag (u64) | entitlement (+0x38) |
+  |---|---|---|---|
+  | 0 | personalized disk image | `0x676d647070646d67` | `com.apple.private.img4.nonce.pdi` |
+  | 1 | srdp cryptex | `0x7874706363707478` | `com.apple.private.img4.nonce.cryptex` |
+  | 2 | developer disk image | `0x6964766464766469` | `com.apple.private.img4.nonce.ddi` |
+  | 3 | cryptex1 boot | `0x7462316363316274` | `com.apple.private.img4.nonce.cryptex1.boot` |
+  | 4 | cryptex1 asset brain | `0x6261316363316162` | `com.apple.private.img4.nonce.cryptex1.asset` |
+  | 5 | cryptex1 generic | `0x6e6731636331676e` | `com.apple.private.img4.nonce.cryptex1.generic` |
+  | 6 | cryptex1 simulator | `0x6d7331636331736d` | `com.apple.private.img4.nonce.cryptex1.simulator` |
+  | 7 | cryptex1 mobile asset dfu | `0x616d316464316d61` | `com.apple.private.image4.nonce.propose.mobile-asset` |
+  | 8 | cryptex1 generic ephemeral | `0x6567316363316765` | `com.apple.private.img4.nonce.cryptex1.generic` |
+  | 9 | cryptex1 generic erm | `0x7265316363316572` | `com.apple.private.img4.nonce.cryptex1.generic.erm` |
+  | 10 | cryptex1 mobile asset code install | `0x6961316363316169` | `com.apple.private.img4.nonce.cryptex1.mobile-asset.code-install` |
+  | 11 | cryptex1 mobile asset code load | `0x6c6131636331616c` | `com.apple.private.img4.nonce.cryptex1.mobile-asset.code-load` |
+- Later records in the same stride-0x68 table have a different layout (the
+  name is still at +0, but the 64-bit monogram/tag is at +0x18): rec 12 at
+  `0x1702a9b0` is "allow mix-n-match" (`0x4d4e4d41414d4e4d`), rec 13 at
+  `0x1702aa18` is "long os version", rec 14 at `0x1702aa80` is "boot nonce
+  hash" (monogram at +0x18 = `0x48434e42424e4348`, len `0x28`), rec 15 at
+  `0x1702aae8` duplicates the boot-nonce-hash descriptor with different flags,
+  and rec 16 at `0x1702ab50` has monogram "DRABORBD". These auxiliary records
+  are not nonce slots in the slot lookup array.
+- The slot-object array starts at `0xfffffff0170881f8` (fixup pointers to
+  objects at `0x17088280`, `0x17088440`, ...). The first object at
+  `0x17088280` has `[0]` = descriptor `0x1702a4d0`, a vtable at +8, and the
+  state-record pointer at +0x20 (`[slot_object+0x20]`). `0x6c5d0` obtains the
+  slot container; `0x67b48` walks `container+0x18` (object array) with count
+  `container+0x28` and matches descriptor+8 low 32 bits against the handle.
+
+**Nonce record parser, state machine, getter, and comparison gate (verified).**
+
+- **Record parser `0x67e78`.** It expects a 0x25-byte record; if the record
+  length is 0 it logs and returns `0x60`; if data[0] is nonzero and length is
+  0x25, it writes:
+  - state_record+0 = 0;
+  - state_record+1 = `data[4] & 0x7f` (32-bit store);
+  - state_record+5 = 16 bytes at data+5;
+  - state_record+0x15 = 16 bytes at data+0x15.
+  It does **not** write state_record+0x28 or +0x30. That is important: after
+  loading a persistent nonce record, the one-shot proposal pointer at +0x28 is
+  still whatever it was (zero unless op3 already ran).
+- **State machine `0x68098`/`0x680c0`.** `0x68098` loads descriptor `[slot]`,
+  merges `[descriptor+0x20]` into state_record+1 flags, ORs bit 0, then calls
+  `0x680c0` with arg2=2. In `0x680c0`:
+  - reads state_record+1 flags into `w20`; `w22`/`w21`/`x13`/`x12` are selected
+    based on bit 2 (`&4`): bit2 clear -> `w22=0x40`, `w21=0x23`, `x13=NULL`,
+    `x12=NULL`, threshold=`[descriptor+0x50]`; bit2 set -> `w22=8`, `w21=0x27`,
+    `x13=state+0x25`, `x12=state+0x15`, threshold=`min(desc+0x50,2)`;
+  - computes `x15=min(arg2,3)` (or arg2 when flags bits0-1 are zero) and
+    compares it with the threshold; if below, skips the copy/write path;
+  - if `x12 != NULL`, copies 16 bytes from `state+0x15` to `state+5`, clears
+    the qwords at `state+0x1d` and `state+0x15`; if `x12 == NULL`, calls
+    `0x6c5e0` and ORs `0x40` into the clear mask;
+  - clears bits in `w22` from the old flags, shifts **old flag bit 1** into
+    bit 3, ORs the set mask `w21` (which includes bit 1), clears the set mask,
+    and stores the new flags at state_record+1. So bit 1 is cleared and old
+    bit 1 forces bit 3 clear as well.
+- **Retrieval `0x67df4`/`0x69444`.** `0x67df4(slot, out)` gets the descriptor
+  from `[slot]`, calls `0x68a20` for the flag/entitlement status (state-record
+  flag bit1 -> status `0x46`, bit3 -> `6`, `[descriptor+0x18]` bit1 -> `0x5a`,
+  else the `[descriptor+0x60]` callback or 0), then requires
+  `descriptor+0x48 <= 0x10` and copies `descriptor+0x48`
+  bytes from `state_record+5` to `out` via `0x6c720`. `0x69444` (vtable +0x90)
+  resolves a slot by chip/domain, calls `0x67d8c`, then `0x67df4`, and logs
+  `magazine[%s]: failed to get nonce: %d` / `kernel supervisor has no boot
+  nonce: %d` / `tx monitor has no boot nonce: %d` on failures.
+- **Entanglement comparison `0x6958c` (vtable +0x98).** It gets the slot
+  state, calls `0x67df4` to fill the first 16-byte nonce, then loads
+  `[state_record+0x28]` (the produced-nonce pointer). If it is NULL it returns
+  status `0x60`. Otherwise it copies 16 bytes from that pointer to a local
+  buffer, calls `0x6c778(caller_buf, produced_nonce)`; if unequal it returns
+  status `0x21` and logs `"cannot entangle nonce; cleartext inconsistent"`.
+  If equal, it requires `caller_len <= 0x10`, copies the 16-byte produced nonce
+  to the caller's output via `0x6c720`, and returns success.
+  The static consequence is that a caller who can run op3 can choose both the
+  produced nonce (state+0x30) and the buffer it later compares, so the
+  comparison gate is only as strong as the one-shot `state+0x28` guard and the
+  runtime expectation that op3 is not callable after boot.
+
+**Image4 manifest property getter `0x69bf4` (vtable +0xd8, switch verified).**
+
+- It switches on `[arg+0x10]` and the branches/strings are:
+  - `0x0a` -> `"boot-manifest-hash"` at `0x170086c4`;
+  - `0x10` -> `"apfs-preboot-uuid"` at `0x170086d7`;
+  - `0x19`/`0x1a` -> `"lp-spih"` at `0x170086e9`;
+  - `0x1c` -> kcinstall nonce hash path (`0x6a238`/`0x6a220` -> `0x67a88`/
+    `0x67bdc`, logs at `0x170086f1`/`0x17008719`);
+  - `0x1e` -> requires the module state's `u16+0x1d0` (boot UUID set by op6),
+    then uses the module state's `+0x180` and calls `0x6b350`; failure logs
+    `"no boot uuid set"` at `0x17008760`;
+  - `0x23` -> `"secureboot-certificate-format"` at `0x17008771`;
+  - `0x24` -> `"cryptex1-certificate-format"` at `0x1700878f`;
+  - `0x25` -> `"secureboot-key-scheme"` at `0x170087ab`;
+  - `0x26` -> `"cryptex1-key-scheme"` at `0x170087c1`;
+  - `0x09` -> another property path (not re-read in this pass);
+  - anything else -> unknown-property status `0x2d` via `0x79978`.
+  The internal base64/kcinstall subcalls were read in the earlier audit but
+  were not all re-disassembled here.
+
+**Container engine registration remains unresolved.**
+
+- The "generic" Image4 engine object at `0xfffffff0170289b8` (name "xneg",
+  state pointer at +0x10/+0x18, vtable at `0x170067abc`, getter `0x66a60`) is
+  set up by the specialist registration path `0x6b228` -> `0x665f0`. I again
+  found no static reference to `0x6b228` or `0x665f0` in the TXM file: no
+  direct branch, no data pointer, no adrp/add, no movz/movk sequence, and no
+  table-base-relative encoding (I brute-forced every 32-bit word in the data
+  segments for a base in the image that would resolve to the target; only
+  zero-filled padding matched). This means the registration must be external
+  to the TXM binary, dynamically computed, or dead/unused in this build. I
+  cannot resolve the call path from TXM alone; it remains an open unknown.
+- Because the Image4 handlers call `0x66a2c`/`0x6c5d0` to reach the module
+  context and slot container, their runtime behavior depends on that
+  unresolved registration actually having run. The static op0/op3/op4/op6 code
+  is real and reachable through cmd `0x2d` if the registration has occurred.
+
+**What is solid vs. still unknown.**
+
+- Solid: all corrections and instruction sequences listed above; the Image4
+  dispatch framing/length tables; op0/op3/op4/op6 state mutations and their
+  one-shot/entitlement guards; the 12 slot records and their entitlements; the
+  nonce record parser, getter, state-machine bit flow, and comparison gate; the
+  trust-cache mode 4/6/9/11 dead end and mode 0x19 special path; the bucket
+  free-list/header behavior; the AMFI entitlement-call map.
+- Unknown / not proven: whether boot or XNU has already consumed the one-shot
+  guards for any of the 12 slots (`state_record+0x28`), the module release-type
+  state (`+0x138`), or the boot UUID state (`+0x1d0`); the consumer of op0's
+  release-type blob; the security meaning of op3 setting flag bit 1 and bit 2;
+  the runtime effect of the callable op3/op6/op0 state changes on Image4
+  personalization or trust decisions; the visibility of the parser-length
+  over-read tail to an XNU caller; and the unresolved Image4 engine
+  registration. No monitor bypass is claimed from this pass.
