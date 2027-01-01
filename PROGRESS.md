@@ -10336,3 +10336,140 @@ preceding entry was independently verified against each handler's own strings an
 the record flags are recorded but their meaning is still unknown (IOFILTER_PROTECTED_WRITE is the
 only SPTM_FUNCTIONID entry with flag 3, SPTM_HIB's IOFILTER endpoint has flag 2, and the cputrace
 mutating endpoints have flag 1).
+
+---
+
+## 2027-01-01 (closed the type-0 TrustCache / frame-retype thread: TXM claims every TrustCache page as type 0x3c before XNU runs, and no runtime expected=0 bypass exists)
+
+Follow-up to the type-0 frame-retype question: SPTM registers the TrustCache PAPT region as
+`SPTM_UNTYPED` (type 0), and the type-0 descriptor permits every outgoing transition. I traced the
+actual TrustCache boot path and the exact `sptm_retype` expected-type checks. Result: the type-0
+region is not live when XNU runs, and there is no runtime owner-check bypass.
+
+**Why type 0 looked dangerous (confirmed from the binary, not assumed).**
+
+- `0xfffffff0270cef30` registers the boot PAPT ranges via `FUN_fffffff0270f42ac(name, type,
+  paddr, count, flags)`. `TrustCache` is the only region registered with initial type **0**; its
+  registration flags are `0x40`. All other named boot regions get nonzero initial types, and
+  `AVAILABLE` is registered as type `0xb` (`XNU_DEFAULT`).
+- The type descriptor table starts at `0xfffffff0270ae250`, stride `0x90`. Type 0
+  (`SPTM_UNTYPED`) has owner=1 (XNU), class=6, perm=`0x8888`, and the transition bitmap at
+  `+0x40/+0x48` is `0xffffffffffffffff / 0xffffffffffffffff` (all 128 targets allowed). Its
+  allowed-leaf bitmap is zero; `+0x28=0xff`, `+0x30=0x02`, `+0x31=0x00`, and its precheck /
+  retype-in / retype-out callbacks are the default no-ops (`0xfffffff0270fe358`,
+  `0xfffffff0270fe360`, `0xfffffff0270fe368`). If a type-0 frame were live while XNU ran, XNU
+  could present it to `sptm_retype` with any target type 0..0x43.
+- Even then, the obvious privileged targets are not directly usable: type 8
+  (`SPTM_KERNEL_ROOT_TABLE`) has target retype-in `0xfffffff0270fdf48`, which panics for
+  new_type=8; type 9 (`SPTM_PAGE_TABLE`) has no outgoing transitions and no XNU root/parent
+  descriptor allows type 9 as a leaf/child (`MAP_TABLE` checks around `0xfffffff02710d344` /
+  `0xfffffff02710d378`); types 4/5/6 have perm=0 and are not allowed leaves; the debug-RO XNU
+  types 7/13 have perm=`0x0008`. The real closure is simpler: no type-0 frame survives to XNU.
+
+**TXM claims the TrustCache before XNU starts (confirmed path).**
+
+- TXM is loaded at `0xfffffff017004000`. Its TrustCache parser at `0xfffffff01703a9cc` reads the
+  `/chosen/memory-map` `TrustCache` property (16-byte `{paddr,len}` entry), checks page alignment,
+  rejects zero length and address/size overflow, and rounds to pages.
+- Caller `0xfffffff017035fb8` passes the parsed range to `0xfffffff01703cb60(paddr, size, 0,
+  0x3c)`. That routine walks each 16KB page and calls
+  `0xfffffff01703aefc(paddr, old=0, new=0x3c)`.
+- `0xfffffff01703aefc` loads x3=0 and tail-branches to the SVC wrapper `0xfffffff0170662a4`,
+  whose body sets x16=`0x0000000100000003` and executes `svc #0`.
+- I resolved that x16 selector from SPTM's own dispatcher rather than guessing from the table:
+  - SPTM self-registers one generic trampoline at `0xfffffff027103ba4` into the table at entries
+    0/1/2/10 with permission masks 2/4/8/0x10 (`0xfffffff0270d0724..0xfffffff0270d0788`), which
+    correspond to XNU/TXM/SK/domain4 callers.
+  - `0xfffffff027103ba4` selects a per-role operation-table descriptor from
+    `0xfffffff0270adeb0 + ((x16>>32)&0xff)*0x10` (16-byte records), then indexes a 24-byte record
+    by `x16 & 0x3f` and enters the handler through `0xfffffff0270b6474`.
+  - For role 1 (TXM), the operation table has slot 1 = `0xfffffff027022978` FIXUPS_COMPLETE,
+    slot 2 = `0xfffffff027022990` REGISTER_DISPATCH_TABLE (handler `0xfffffff027102ee4`, also
+    confirmed by TXM's wrapper `0xfffffff0170662cc` sending x16 low=2 with arguments
+    `(0, fn, 2)` and `(1, fn, 1)`), slot 3 = `0xfffffff0270229a8` RETYPE (handler
+    `0xfffffff02710a90c`), slot 4 = USER_ASID. TXM's boot exec wrapper `0xfffffff017084244`
+    sends x16 low=1, matching FIXUPS_COMPLETE.
+  - Therefore `0x100000003` is role 1 slot 3 = `TXM_TO_SPTM_ENDPOINTID_RETYPE`, and it invokes
+    `sptm_retype(paddr, expected_current_type=0, new_type=0x3c, flags=0)`. Type `0x3c` is
+    `TXM_BULK_DATA_READ_ONLY`.
+- The type-0 transition bitmap allows target `0x3c`. Afterward the page is
+  `TXM_BULK_DATA_READ_ONLY`: owner=2 (TXM), class=3, perm=0, outgoing transitions only bit 11
+  (`0x800`), allowed-leaf bitmap zero. XNU cannot map it (`MAP_PAGE` requires a nonzero leaf perm
+  and leaf-type allowance) and cannot retype it (owner check against current type 0x3c requires
+  caller domain 2; expected=0 fails the current_type equality check described below).
+
+**No general `expected_current_type=0` bypass at runtime (correction of my working assumption).**
+
+I had been treating `expected_current_type=0` as a possible way to skip the caller-owner check
+generally. Re-reading the assembly at `0xfffffff02710a90c` shows that is wrong:
+
+- At `0xfffffff02710aa28..0xfffffff02710aa68`: if current FTE type is not `0xb`, the code does
+  `cmp current_type, expected_type; b.ne panic`. Passing 0 for a non-0xb current type panics.
+- Only when the current type is exactly `0xb` (`XNU_DEFAULT`) is there a special path:
+  `w10 = (expected==0 ? (DAT_126140 >> 22 & 1) : 1)`; it panics if
+  `current_type != expected && w10 != 0`. Thus expected=0 is accepted only for current type 0xb
+  while `DAT_126140` bit 22 is clear. In that window, `0xfffffff02710b124` switches the source
+  descriptor used for the transition-bitmap test to the type-0 descriptor, while class checks and
+  precheck still use the current type (`0xb`).
+- `DAT_126140` bit 22 is set at the end of `0xfffffff0270fbd88`, after its type-0 scan and SAPT
+  policy loop. `0xfffffff0270fbd88` is called by the TXM-bootstrap-complete stage
+  `0xfffffff0270d189c` before it sets up and enters XNU. So by the time XNU executes, bit 22 is
+  set and expected=0 on a type-0xb FTE also panics. XNU never runs during the bit-22-clear window.
+- Correction to another wording detail: `sptm_retype` acquires the FTE first-halfword with
+  `casah w8=0, w9=1, [x19]` at `0xfffffff02710a9d8` and panics if the returned old value was
+  nonzero. The later class!=6 recheck (`0xfffffff02710aaa4..0xfffffff02710aab4`) tests the same
+  already-set halfword and is effectively redundant in this build; class 6 does not skip the
+  initial acquisition.
+
+**Boot invariants reject leftover type-0 frames.**
+
+- `0xfffffff0270d189c` (TXM bootstrap complete) scans every 16KB frame from `DAT_0ae218` (DRAM
+  base) up to page-rounded `param_1`, checks the FTE type byte at `FTE+2`, and panics with
+  `"Frame has been left untyped during bootstrap %p"` on type 0. It then sets `DAT_120740` to that
+  bound, calls `0xfffffff0270fbd88`, and proceeds to bootstrap XNU.
+- `0xfffffff0270fbd88` scans from the end of the `AVAILABLE` region to `DAT_0ae220` (DRAM end)
+  with the same type-0 check, runs the SAPT policy application loop, and only then sets
+  `DAT_126140` bit 22.
+- `AVAILABLE` was registered as type `0xb` and the allocation frontier `DAT_120740` advances as
+  TXM/SK carve and retype pieces; the only registered type-0 range (`TrustCache`) is claimed by
+  TXM before `0xd189c`.
+- Across all 68 descriptors, no descriptor other than type 0 has bit 0 set in its outgoing
+  transition bitmap. Runtime XNU type `0xb`'s transitions are `0x88000062fe3f7c802`, which excludes
+  type 0, and type 0 is unreachable at runtime in the first place.
+
+**Adjacent cross-owner transition check (secondary, no XNU escalation found).**
+
+- Type `0xb` does allow transitions to types 42 (`TXM_DEFAULT`), 63 (`SK_DEFAULT`), and 67
+  (`SK_XNU_CONTENT`). Those targets do not give XNU control of a TXM/SK page: type 42 uses the
+  default no-op precheck/retype-in; types 63/64/65/67 use precheck `0xfffffff0270fc710` and
+  retype-in `0xfffffff0270fcba8`, which enforce source class 3, refcount-zero/overflow checks,
+  and sk_flags/rw-guard bookkeeping, but do not grant XNU the ability to retype the page back
+  afterward. Once owner is 2/3, the per-CPU caller-domain owner check rejects XNU.
+- Type 41 (`XNU_SUBPAGE_USER_ROOT_TABLES`) is XNU-owned (owner=1, class=7) and has its own
+  `0xfffffff0270fce1c` / `0xfffffff0270fce90` callbacks; it is an XNU subpage-table type, not a
+  monitor type.
+- For type 0x3c back to type `0xb`, the bitmap has bit 11 set, but XNU again fails both gates:
+  expected=0 is rejected because current type is not 0xb, and expected=0x3c fails the owner check
+  (current type owner=2, caller domain=1).
+
+**What remains unknown / not proven.**
+
+- I did not statically reconstruct every `/chosen/memory-map` entry and the actual runtime
+  `param_1` passed to `0xfffffff0270d189c`, so I have not formally proven the two type-0 scans plus
+  the `AVAILABLE` registration leave no unregistered hole in DRAM. The code's panics are explicit,
+  but a full coverage proof needs the runtime PAPT region list.
+- I did not audit every TXM/SK error path to prove the TrustCache loader cannot be skipped while
+  still reaching `FIXUPS_COMPLETE`; the normal boot path is confirmed to call it.
+- The type-0 descriptor's all-ones bitmap means any future/unknown operation that creates type 0 at
+  runtime would be serious. None was found in the operations reviewed so far.
+
+**Verdict:** no exploitable type-0 frame-retype path on this build/device. TrustCache is type 0
+only during early boot and is claimed as `TXM_BULK_DATA_READ_ONLY` (0x3c) by TXM before XNU runs;
+SPTM's boot checks reject leftover type-0 frames; and `expected=0` is a narrow pre-bit-22
+type-0xb bootstrap path, not a runtime owner bypass. This closes the TrustCache/type-0 sub-thread.
+
+**Housekeeping correction:** the block around PROGRESS lines 5384-5393 is the stale
+pre-correction name-to-handler mapping (`MAP_PAGE -> 0xfffffff02710d184`,
+`MAP_TABLE -> 0xfffffff02710dd7c`, etc.). The authoritative corrected mapping is
+`sptm_operation_table.txt` and the 2027-01-01 correction entry; this entry uses the corrected
+addresses.
