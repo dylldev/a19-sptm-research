@@ -9991,3 +9991,69 @@ certainly Mach-O header/load-command metadata rather than an ordinary in-code st
 doesn't resolve to a normal function the way the rest of tonight's string lookups have. Noting
 this rather than quietly dropping it: it's a dead end for this specific lookup method, not
 investigated further tonight.)
+
+---
+
+## 2027-01-01 (Corrected SPTM operation-table record layout: it is [handler, flag, name-string-pointer], not [zero, selector, handler] -- retracting the "hashed/line-number selector" pairing and fixing several misattributed operation names)
+
+While resuming the cputrace thread, dumped the raw qwords of `__DATA_CONST` around the cputrace
+and `SPTM_FUNCTIONID_*` records and found that the earlier "24-byte entry = {8-byte zero, 8-byte
+selector, 8-byte function pointer}" description was misaligned by 8 bytes. The real 24-byte record
+layout, confirmed by matching each record's name string to the handler function's own assertion
+strings, is:
+
+- qword 0: encoded handler pointer. High 32 bits `0x80200000`; low 32 bits are an offset from the
+  SPTM image base `0xfffffff027004000`. (Example: `0x802000000010690c` -> `0xfffffff02710a90c`.)
+- qword 1: a small flag (observed values 0 and 1 so far; semantics not yet established).
+- qword 2: encoded name-string pointer. Low 32 bits are a file offset into the image (VA =
+  `0xfffffff027004000 + offset`); the high bits carry tag/flag bits that vary by record (for
+  example the VA_STOP record's name qword is `0x09a0000000003358`, low 32 bits `0x3358` =
+  `SPTM_CPUTRACE_ENDPOINTID_VA_STOP`). The string at that offset is the operation/endpoint name.
+
+Direct proof from the binary:
+
+- Record at `0xfffffff027022378`: `[handler 0x802000000010690c -> 0xfffffff02710a90c, flag 0,
+  name offset 0x124ff = "SPTM_FUNCTIONID_RETYPE"]`. The handler's own panic strings include
+  `"sptm_retype"` (and the known `sptm_retype()` assertion), so the record really pairs
+  `SPTM_FUNCTIONID_RETYPE` with `sptm_retype` at `0xfffffff02710a90c`.
+- Record at `0xfffffff027022390`: `[handler -> 0xfffffff02710b87c, flag 0, name offset 0x12516 =
+  "SPTM_FUNCTIONID_MAP_PAGE"]`. The handler's own strings include `"sptm_map_page"`.
+- Record at `0xfffffff02701c8c8`: `[handler -> 0xfffffff0270d3c7c, flag 0, name offset 0x3281 =
+  "SPTM_CPUTRACE_ENDPOINTID_VA_FRM_LOCK"]`. Handler's own strings include
+  `"sptm_cputrace_va_frame_lock"`.
+- Record at `0xfffffff02701c8e0`: `[handler -> 0xfffffff0270d381c, flag 0, name offset 0x32a6 =
+  "SPTM_CPUTRACE_ENDPOINTID_VA_FRM_UNLOCK"]`. Handler's own strings include
+  `"sptm_cputrace_va_frame_unlock"`.
+
+**Correction to earlier entries**: the values previously called "selectors" (e.g. `0x124e6`,
+`0x124ff`) are actually the operation-name string file offsets. Because the earlier pattern was
+read 8 bytes late, each name was paired with the *following* record's handler pointer. For example
+`0x124e6` is `SPTM_FUNCTIONID_LOCKDOWN`; `SPTM_FUNCTIONID_RETYPE` is `0x124ff`. Some earlier
+name-to-function conclusions still hold because the handler-pointer list itself was mostly real
+functions and matched by other evidence (e.g. `sptm_retype` -> `0xfffffff02710a90c`,
+`sptm_map_page` -> `0xfffffff02710b87c`, `sptm_register_cpu` -> `0xfffffff0270ce544`), but the
+name/selector pairing was wrong and specific earlier mappings are now positively corrected:
+
+- `sptm_hib_begin` is **not** `0xfffffff0270d4420`; that record is
+  `SPTM_CPUTRACE_ENDPOINTID_PA_CRV_ADDR`. The real `SPTM_FUNCTIONID_HIB_BEGIN` record is at
+  `0xfffffff027022630` -> `0xfffffff0270d655c`.
+- `sptm_cputrace_start` is **not** `0xfffffff0270d381c`; that record is
+  `SPTM_CPUTRACE_ENDPOINTID_VA_FRM_UNLOCK`. There is no `SPTM_FUNCTIONID_CPUTRACE_START` endpoint
+  in the table; the string `sptm_cputrace_start` is not one of the 13 cputrace endpoint names.
+- `sptm_resume_cpu` is **not** `0xfffffff0270d2334`; that record is
+  `SPTM_FUNCTIONID_FIXUPS_COMPLETE`, and the function's own strings name it
+  `sptm_bootstrap_validate_alias_ranges` (so FIXUPS_COMPLETE dispatches to the alias-range
+  validation routine).
+
+Also correcting the earlier "158 distinct operations" count: that came from the misaligned
+8-byte-offset scan. Scanning with the corrected record layout for records whose handler tag is
+`0x80200000` and whose name qword points to a printable name string finds **118 name-bearing
+records in 13 contiguous sub-tables** (UAT 14, CPUTRACE 13, NVME 10, SART 3, T8110_DART 17 + 4,
+SPTM_FUNCTIONID 22 + 5 + 4 + 8, TXM_TO_SPTM 4, SK_TO_SPTM 4, SPTM_HIB 6). Whether any additional
+records use a different tag or non-printable name has not been re-audited; the earlier 158 figure
+should not be treated as reliable.
+
+Observed flag (qword 1) pattern for the 13 cputrace records: flag 1 for `PA_SET_BASE`, `PA_START`,
+`PA_STOP`, `VA_INIT`, `VA_DEINIT`, `VA_SET_BASE`, `VA_START`, `VA_STOP`; flag 0 for `IS_MODE`,
+`PA_CRV_ADDR`, `PA_CRV_SIZE`, `VA_FRM_LOCK`, `VA_FRM_UNLOCK`. What the flag means is not yet
+established, so it is recorded as an observation only, not a conclusion.
