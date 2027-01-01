@@ -10473,3 +10473,142 @@ pre-correction name-to-handler mapping (`MAP_PAGE -> 0xfffffff02710d184`,
 `MAP_TABLE -> 0xfffffff02710dd7c`, etc.). The authoritative corrected mapping is
 `sptm_operation_table.txt` and the 2027-01-01 correction entry; this entry uses the corrected
 addresses.
+
+---
+
+## 2027-01-01 (mapped SPTM's live dispatch groups and re-audited the corrected NVMe handlers; no bug found, but XNU can directly reach groups 0, 3, 5, 6, 7, 9)
+
+Two concrete results: (1) resolved which operation tables are actually reachable from each domain
+through SPTM's cross-domain dispatch machinery, and (2) re-read the NVMe handlers under the
+corrected names (including the map/unmap confusion from the 8-byte-shifted table walk). No
+exploitable flaw surfaced in either pass.
+
+**Dispatch/group architecture (confirmed from code and static tables).**
+
+- The SVC entry at `0xfffffff027103e88` turns x16 into an event for the state machine at
+  `0xfffffff027103420`. For the normal top-byte-zero call case, event=2 (`0x103420`); x16 bits
+  48..55 select the target domain table, bits 32..39 select an endpoint slot, and the low 6 bits
+  are passed through to the registered entry point.
+- `0x103420`, when the current state's action has bit 0 set, looks up an endpoint record in the
+  selected table and checks its permission qword bit against the caller domain byte
+  (per-CPU `+0xb00`): `(entry_permission >> caller_domain) & 1`. It then calls the registered
+  entry point with the original x16.
+- `0xfffffff027102ee4` (REGISTER_DISPATCH_TABLE) stores `{entry_point, permissions}` into the
+  caller's table slot, rejects duplicate slots and slots above index 0x13, and (for domains 0..4
+  other than SK/3) verifies that the entry point lies inside the caller's named PAPT range
+  (`PTR_s_SPTM_rx[domain]`). Before that it rejects registration once `DAT_126140` bit 17 is set.
+- SPTM self-registers **one generic SPTM trampoline**, `0xfffffff027103ba4`, at endpoint slots
+  0, 1, 2, and 10 with permission masks 2, 4, 8, and 0x10 respectively
+  (`0xfffffff0270d0724..0xfffffff0270d0788`). It is registered from domain 0 (SPTM).
+- `0x103ba4` uses x16 bits 32..39 as an index into the 16-byte group-descriptor array at
+  `0xfffffff0270adeb0`, stores `groupdesc[index]+8` into per-CPU `+0xb08`, loads
+  `groupdesc[index]+0` (operation table pointer), indexes a 24-byte handler record by
+  `x16 & 0x3f`, and enters the handler through `0xfffffff0270b6474`.
+- Static group descriptors in the image are exactly:
+  - group 0 → `0xfffffff027022360` (`SPTM_FUNCTIONID`, 42 records), permissions 2 (XNU)
+  - group 1 → `0xfffffff027022960` (base includes one header slot; records start at
+    `0xfffffff027022978` `TXM_TO_SPTM`), permissions 4 (TXM)
+  - group 2 → `0xfffffff027022f60` (`SK_TO_SPTM`), permissions 8 (SK)
+  - group 10 → `0xfffffff027023560` (`SPTM_HIB_ENDPOINTID_*`), permissions 0x10 (domain 4)
+  - groups 3-9 are zero in the image and are filled in at boot by the IOMMU registration path.
+- `0xfffffff027103a9c` registers an additional group:
+  - arguments `(context_id, group_index, table_ptr, permissions)`.
+  - checks `group_index < 0x14` and that `groupdesc[group_index]` is still zero.
+  - registers the generic trampoline at endpoint slot `group_index` with `permissions`.
+  - stores `{table_ptr, (context_id+1)&0xff}` in `groupdesc[group_index]`.
+  - `0xfffffff0271026c0` calls this for each probed IOMMU descriptor from the array at
+    `0xfffffff0270ad3f0` (stride 0x20). It uses descriptor `+0x38` as the group index,
+    `+0x40` as the required XNU-facing operation table, and optional `+0x48` as a second
+    table registered at group_index+1 with permissions 8 (SK). It sets context_id to the IOMMU
+    id, except IOMMU id 2 which gets context_id=2 and permissions=0x12 (XNU + domain4).
+- The five populated IOMMU descriptors (decoded from the encoded low-32 file offsets in the
+  binary) and their live group registrations are:
+  - IOMMU id 1 (descriptor `0xfffffff02701ef60`): group 5 (byte `+0x38`=5), table
+    `0xfffffff02701d458` = `SPTM_SART_*`, permissions 2 (XNU).
+  - IOMMU id 2 (descriptor `0xfffffff02701f030`): group 6, table
+    `0xfffffff02701ce38` = `SPTM_NVME_ENDPOINTID_*`, permissions 0x12 (XNU + domain4),
+    per-CPU context value 3.
+  - IOMMU id 3 (descriptor `0xfffffff02701f128`): group 7, table
+    `0xfffffff02701c0d0` = `SPTM_UAT_ENDPOINT_*`, permissions 2 (XNU).
+  - IOMMU id 5 (descriptor `0xfffffff02701f2a8`): group 3, table
+    `0xfffffff02701da58` = `SPTM_T8110_DART_*` primary endpoints, permissions 2 (XNU); second
+    table `0xfffffff02701e058` = `SPTM_T8110_DART_SK_*` registered at group 4 with
+    permissions 8 (SK only).
+  - IOMMU id 7 (descriptor `0xfffffff02701f450`): group 9, table
+    `0xfffffff02701c838` = `SPTM_CPUTRACE_ENDPOINT_*`, permissions 2 (XNU).
+- Consequence for the threat model: **XNU can directly call SPTM groups 0, 3, 5, 6, 7, and
+  9** (SPTM_FUNCTIONID, DART main, SART, NVMe, UAT, CPUTRACE), subject to each handler's own
+  state/argument checks. TXM can call group 1; SK can call groups 2 and 4; domain 4 can call
+  group 10 and group 6. This resolves the earlier uncertainty about whether the NVMe/UAT/DART
+  operation tables were reachable by XNU: they are.
+- `0xfffffff027101a34` (used by NVMe/DART page-validation paths) reads per-CPU `+0xb08` as the
+  dispatch context value and requires `(context - 1) <= 8`; it then checks the target FTE type's
+  IOMMU permission bitmap at descriptor `+0x28` bit `(context-1)`, and the type's maximum
+  mapping type byte at `+0x30` >= the requested mapping type.
+
+**Re-audit of the corrected NVMe handlers (table `0xfffffff02701ce38`, group 6, XNU-callable).**
+
+All ten handlers were read by their corrected addresses:
+
+- `ENABLE_CG` `0xfffffff0270db718`: requires instance state bit 0, programs the two cached
+  queue base addresses into the NVMe MMIO register block, then sets state bits. No caller data
+  is written into the hardware fields except the already-cached base addresses; no bug.
+- `MAP_PAGES` `0xfffffff0270dafb8`: requires state bit 1, validates `param_1 < 2`,
+  `(uint)param_2 < instance+0x10`, `param_5 <= 0x101`; requires `param_3` in DRAM and, if
+  `param_5 != 0`, `param_4` in DRAM; uses atomic per-queue state guard at
+  `instance+0x21+qid`; requires TCB entry to be zeroed; copies the 0x80-byte command and the
+  `param_5*8` byte PRP array from their physical pages into the per-CPU scratch page via
+  `0xfffffff0270f03d0` (which checks the 16KB page range, descriptor+0x34 bit 0, and copies at
+  caller-specified non-overlapping offsets 0 and 0x80), validates every PRP physical address
+  (in NVMe reserved range or DRAM, 4KB-aligned after the first page, and permitted for the
+  current IOMMU via `0x101a34`), checks NLB consistency, stores at most 256 PRP-list entries in
+  the 0x800-byte queue buffer, and releases the guard with CAS. No double-fetch from the
+  caller's PRP page after validation, no OOB write seen.
+- `UNMAP_PAGES` `0xfffffff0270da784`: requires state bit 2, checks `param_1 < 2` and queue id,
+  uses CAS state guard expecting `(type<<4)|3` or `(type<<4)|4`, unpins exactly the stored page
+  count from MAP_PAGES (first PRP in TCB+0x18, second PRP in TCB+0x20 for count=2 or PRP list
+  entries 0..count-2 for count>2), zeroes the TCB and PRP list, and releases the guard. No
+  underflow or unvalidated address path found. This is the handler the earlier concurrency
+  analysis actually read; its CAS-guard analysis holds for the real UNMAP_PAGES.
+- `INIT` `0xfffffff0270da664`: only validates that `param_1 == instance+0x10` (queue count) and
+  `param_2` is 1 or 2 according to the instance configuration bit; does not mutate state.
+- `ADMIN_QUEUE_REGS` `0xfffffff0270da324`: requires state bit 4, CAS one-time guard at
+  `instance+0xdc4`, bounds both AQA sizes to `<= 0xffe`, caches and checks the combined AQA
+  value, and validates both queue base addresses/ranges through `0xfffffff0270d9cc4` before
+  programming the MMIO registers. `0xd9cc4` requires 4KB alignment, DRAM or NVMe-reserved
+  range, rounds both ends to 16KB and calls `0x101a34` for each 16KB page; it also checks the
+  cached base matches on repeat calls.
+- `IOQA_REG` `0xfffffff0270da0f0`: requires state bit 5, CAS guard at `instance+0xdc5`, bounds
+  both arguments by the queue count, caches the combined IOQA value, writes the queue depth and
+  count fields and MMIO register.
+- `IOSQ_REG` `0xfffffff0270d9ee4`: requires state bit 6, CAS guard at `instance+0xdc6`, calls
+  `0xd9cc4` with base `param_1` and length `(instance+0x14 + 1) << 6` (the depth stored by
+  IOQA_REG), then writes the low/high address registers.
+- `IOCQ_REG` `0xfffffff0270d9aa4`: requires state bit 7, CAS guard at `instance+0xdc7`, calls
+  `0xd9cc4` with length `(instance+0x18 + 1) << 4`, then writes the address registers.
+- `SHA_REG` `0xfffffff0270d960c`: requires state bit 8 and the ANS SHA flag, CAS guard at
+  `instance+0xdc8`, requires `param_2 == queue_count << 14`, checks `param_1` is 16KB-aligned
+  and every 16KB page in the range is in NVMe-reserved/DRAM memory, calls `0x101a34` on each
+  page once when caching the buffer address, checks the cached mode/address, and writes only
+  page-number/mode values to the SHA register block.
+- `SET_SQ_ENTRY` `0xfffffff0270d91f8`: requires state bit 9 and the appropriate queueing mode,
+  bounds both `param_2` and `param_3` against the queue count, uses a CAS guard at
+  `instance+0x21+qid` and a per-queue-type byte array at `instance+0x54c + type*0x101`, checks
+  the CID map at `instance+0x148+qid*4` is free, copies 0x7e bytes between 0x80-byte TCB
+  entries, and updates the state under CAS.
+
+**What is still unknown / residual notes from this pass.**
+
+- I did not confirm the runtime value of the NVMe queue count (`instance+0x10`) from the device
+  tree or the NVMe instance initialization code. The code uses `(param_2 & 0xffff)` to index
+  per-queue arrays in MAP_PAGES/UNMAP/SET_SQ_ENTRY, while the bound check is against a 32-bit
+  queue count; the `+0x54c + type*0x101` byte arrays imply the design expects at most 0x101
+  queues, but that is an inference from the stride, not a verified device-tree value. No
+  endpoint among the ten writes `instance+0x10`, so XNU cannot enlarge it through this table.
+- The NVMe instance fields and IOMMU descriptor fields are populated during boot; I did not
+  reconstruct every field from the DT/SEP firmware. The group mapping above is exact for the
+  in-image descriptors, but runtime overwrites of descriptor fields were not audited.
+- No exploitable flaw was found in the NVMe group on this pass. The same "first handler of each
+  subtable was skipped by the old 8-byte-shifted walk" issue applies to the other groups: this
+  pass covered NVMe; UAT/DART/SART/CPUTRACE/HIB first handlers still deserve an explicit read
+  under their corrected addresses before claiming complete coverage.
