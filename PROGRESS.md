@@ -12371,8 +12371,11 @@ working hypothesis carried into this pass, and the binary evidence below refutes
   - SPTM writes `0xc0000000000000` to both `hfgrtr_el2` and `hfgwtr_el2` at
     `0xfffffff027104120`/`0xfffffff027104124`; the constant sets only bits 54 and 55.
   - In the ARM field tables (Jon's Arm Reference, `AArch64-hfgrtr_el2` and
-    `AArch64-hfgwtr_el2`), bit 54 is `nSMPRI_EL1` and bit 55 is `nTPIDR2_EL0`; these are
-    "negative-sense" fields, where `0b0` traps and `0b1` does not trap.
+    `AArch64-hfgwtr_el2`), see
+    https://arm.jonpalmisc.com/latest_sysreg/AArch64-hfgrtr_el2 and
+    https://arm.jonpalmisc.com/latest_sysreg/AArch64-hfgwtr_el2; bit 54 is `nSMPRI_EL1`
+    and bit 55 is `nTPIDR2_EL0`; these are "negative-sense" fields, where `0b0`
+    traps and `0b1` does not trap.
   - `TTBR0_EL1` is bit 36 and `TTBR1_EL1` is bit 37 in the same field tables; the constant
     does not touch those bits, so it does not enable TTBR read/write trap by this mechanism.
   - Local cross-check: immediately after the HFGRTR/HFGWTR writes, SPTM restores
