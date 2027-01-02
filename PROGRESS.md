@@ -11733,3 +11733,146 @@ proven by this pass.
   The ~10-20% estimate from the previous entry was for any TXM/SPTM bypass;
   the direct-monitor-bypass odds look lower, with the parser/service attack
   surface being the only reason it is not zero.
+
+## 2027-01-02 (Refined the SPTM cross-domain HVC router, hop/exec-mode routing, TXM/SK slot mapping, and mode-descriptor initialization; corrected earlier hop-count/mode-table wording and logged BootKC/DT/__DATA_SPTM facts)
+
+This pass resolved several details that were previously approximate or mislabeled. No exploit was
+found; the dispatcher remains fail-closed. The most concrete boundary to audit next is the
+XNU-to-TXM/SK HVC path and its type-0x2e FTE gate.
+
+**Cross-domain router `0xfffffff027104618` (refined, with its own assertion strings).**
+
+- The function's own panic strings identify the nearby helpers: `get_callee_state` at
+  `0xfffffff027015d15`, `dispatch_cmd_handler` at `0xfffffff027015d47`, and format strings
+  `[SPTM Dispatch] Invalid hop count in get_callee_state. hop_count: %lld` and
+  `Invalid calling_exec_mode %u` / `Invalid calling domain in dispatch_cmd_handler...`
+  (`0xfffffff027015cc9`, `0xfffffff027015d26`, `0xfffffff027015d5c`).
+- Inputs are `x0` = encoded call ID (normally `x16`) and `x1` = calling exec mode. It validates
+  exec mode `< 8`; selects descriptor `0xfffffff0270ae000 + mode*0x40`; reads byte `+0x20` as the
+  calling-domain index `w2`; validates `w2 < 5`; validates the call ID's top byte
+  (`bits 56..63`; the dispatch command id) `< 7`; validates the hop count at
+  `[perCPU+0xb38]` with `(hop_count - 1) < 3`, i.e. accepted values 1..3. (The old
+  "hop count in range 0-2" wording was wrong; the bit-1 gate separately requires exactly 1.)
+- Per-CPU selection uses `s3_6_c15_c8_0` if nonzero, else `TPIDR_EL2`. The saved per-hop context
+  is `perCPU+0xb00 + 0x80 + (hop-1)*0xc0`; byte `+0xb8` records the exec mode, and `+0xa0` saves
+  `sp_el0` (or `s3_6_c15_c10_0` when calling domain == 3).
+- Special case: call-ID top byte `x20 == 2` and calling domain `w2 == 1` branches to
+  `0xfffffff0271048c0`, which calls `0xfffffff0271045b4` and returns via
+  `0xfffffff0270b6528`. `0x1045b4` writes byte 1 to `0xfffffff0271240a4`, performs a halfword
+  CAS on `0xfffffff02712000c` expecting `0x8000` and swapping in the per-CPU id
+  `[perCPU+0x1628]`, touches byte `0xfffffff02712000e`, and sets SCTLR_EL1 bit 59. This is a
+  narrow special command, not a general dispatch path.
+- Normal path: reads halfword `[0xfffffff02712000c]`; if it is exactly `0x8000`, indexes
+  `0xfffffff02701f508 + calling_domain*0x38 + dispatch_cmd_id*8`, null-checks the entry, and
+  calls it with `x0=perCPU+0xb00`, `x1=call ID`, `x2=hop context`.
+- If `[0xfffffff02712000c] != 0x8000`, it calls `0xfffffff0271048d8` with `x1=dispatch_cmd_id`.
+  That helper requires calling domain == 1 and `[perCPU+0x1628] == [0xfffffff02712000c]`, then
+  dispatch command id 0 re-enters `0xfffffff027103e88`, command id 4 dispatches event 0xa, and
+  other IDs fail closed (event 0xb / panic). This corrects the older "expected active mode/retry"
+  description: it is a CPU-id/gate-specific fallback, not an open retry loop.
+- The static command table is confirmed as:
+  - domain 1: cmd0 `0x104e50`, cmd4 `0x104e30`, cmd5 `0x104e0c`, cmd6 `0x104dec`; cmds 1-3 null.
+  - domain 2: cmd0 `0x104dd0`, cmd1 `0x104d98`, cmd2 `0x104d54`, cmd3 `0x104d30`; cmds 4-6 null.
+  - domain 3: cmd0 `0x104d14`, cmd1 `0x104af4`, cmd2 `0x104aac`, cmd3 `0x104964`; cmds 4-6 null.
+  - domain 0 and domain 4: all seven entries null.
+- The important XNU-facing entries are domain 1 cmd5 and cmd6:
+  - cmd5 `0x104e0c` dispatches event 3 (CALL_TXM) with the fixed call ID `0x0002000000000000`
+    (target domain 2, slot 0, endpoint 0; TXM slot 0 has permissions 2 = XNU).
+  - cmd6 `0x104dec` dispatches event 4 (CALL_SK) with the fixed call ID `0x0003000000000000`
+    (target domain 3, slot 0, endpoint 0; SK slot 0 permission was not re-verified in this pass).
+  - cmd4 `0x104e30` dispatches event 8 (RESUME_SPTM); cmd0 `0x104e50` re-enters
+    `0x103e88(call_id, 0)`.
+
+**HVC entry and the exec-mode descriptors.**
+
+- The lower-EL exception vector at `0xfffffff0270b7ca4` extracts EC from
+  `s3_6_c15_c10_5` bits 26..31; EC `0x16` (HVC) branches to `0xfffffff0270b7f1c`, EC `0x15`
+  (SVC) branches elsewhere. `0xb7f1c` saves the caller's x0..x7 to `[perCPU+0xb40]`, saves the
+  lower context, sets hop count to 1, and enters `0x104618` with `x0=x16` and `x1=1`. Thus the
+  exec-mode-1 path is the XNU HVC cross-domain path, and its x0 is the XNU-supplied first
+  argument.
+- `0xfffffff0270b7f0c` enters `0x104618` with exec mode 2, and `0xfffffff0270b6698` with exec
+  mode 3; `0xfffffff0270b6528` is a resume/re-entry helper that re-enters `0x104618` with exec
+  mode 3 after restoring a saved context. The exact vectors/entrypoints feeding modes 2 and 3 were
+  not tied down in this pass.
+- Mode descriptors at `0xfffffff0270ae000` (stride 0x40) are **all zero in the static image**.
+  Boot-time code at `0xfffffff0270f5394..0xfffffff0270f5420` and
+  `0xfffffff0270f58f4..` initializes descriptor fields, including the calling-domain byte at
+  `+0x20`, from runtime boot masks. Therefore the earlier description of a "fixed lookup table"
+  is misleading for static analysis: the static zeros are not runtime values, and only the
+  exec-mode-1 -> calling-domain-1 mapping is strongly implied (by the HVC special case checking
+  `w2==1` and by the populated domain-1 command table). The mode2/mode3 mappings remain
+  runtime-dependent and unproven.
+
+**Hop gate refinement (bit 1 of the transition flags).**
+
+- In `0xfffffff027103420`, the bit-1 gate requires hop count `[perCPU+0xb38] == 1` exactly,
+  loads `x20 = [perCPU+0xb40]`, and checks that the page containing `x20` has FTE type `0x2e`.
+  The FTE lookup uses the contiguous special range `[0xfffffff0270ae218,
+  0xfffffff0270ae220)` with table base `[0xfffffff0270ad538]` when `x20` is inside that range, or
+  the generic translation helper `0xfffffff02710002c` otherwise. If the type is `0x2e`, it calls
+  `0xfffffff0270f2918(x20)` and stores the translated value back into `[perCPU+0xb40]`; if not,
+  the transition fails closed.
+- Because the HVC entry saves XNU's x0 into `[perCPU+0xb40]`, an XNU-to-TXM/SK hop through
+  event 3/4 from `STATE_XNU` requires XNU's first argument to resolve to an FTE of type `0x2e`.
+  Type `0x2e` is not a general page type: `0xfffffff0270f29b4(type, count, mode)` allocates
+  pages, and the only immediate `type = 0x2e` call in the image is at
+  `0xfffffff0270f8678` (inside a six-page setup loop also allocating type 1 pages). This is now
+  the key audit target: whether XNU can obtain, alias, or influence a type-0x2e page beyond the
+  intended TXM/SK call-stack page, and what `0x0f2918` does to it.
+
+**SPTM-to-TXM/SK wrappers (fixed-target, not caller-selectable).**
+
+- SK wrappers at `0xc7270..0xc72cc` set `x16` to `0x0003_0001_0000_00{0..3}` (target domain 3,
+  slot 1, endpoints 0..3) and branch to `0xb6e5c`; `0xb6e5c` saves the SPTM context, increments
+  the hop count, and dispatches event 4 (CALL_SK) with `x1=x16`.
+- TXM wrappers at `0xc72d0..0xc735c` set `x16` to `0x0002_0001_0000_00{0..5}` (target domain 2,
+  slot 1, endpoints 0..5) and branch to `0xb6c9c`; `0xb6c9c` dispatches event 3 (CALL_TXM).
+- These use slot 1, matching the re-confirmed TXM registration: slot 0 -> `0xfffffff01703da24`
+  permissions 2 (XNU), slot 1 -> `0xfffffff01703d890` permissions 1 (SPTM). They are
+  SPTM-internal fixed calls, not an attacker-selectable command surface by themselves.
+- Call sites found by direct xref: SK wrappers from `0xd6f40` (endpoint 0), `0xd7578` (1),
+  `0xd7f98` (2), `0xd6268` (3); TXM wrappers from `0xce31c` (0), `0x10bc40` (1),
+  `0xfe030`/`0x10ebf4` (2), `0xfda08`/`0xfddac` (3), `0xfe098` (4), `0x111b5c` (5).
+
+**Vector-base and custom-instruction corrections.**
+
+- The same System-register alias `s3_6_c15_c10_2` is written twice: early at
+  `0xfffffff0270bf8d0` to `0xfffffff0270bd000`, then at `0xfffffff0270bf944` to
+  `0xfffffff027118000`. The final exception vector table is `0xfffffff027118000`; the early
+  `0xbd000` table is replaced during bootstrap. Earlier log wording "vbar_el1 = 0xbd000" is
+  therefore incomplete/misleading as a final state, and the exact architectural alias name for
+  `s3_6_c15_c10_2` is not encoded in the image.
+- `0x00201400` / `0x00201401` are not decoded by Capstone as standard A64. They occur near
+  `dsb oshnxs` TLB/cache-maintenance sequences and in `0xb6528` before further executable code,
+  so they are not simple ERET/branch instructions. Their exact semantics remain unresolved.
+
+**BootKC, device tree, and `__DATA_SPTM` facts.**
+
+- BootKC init/confirmation paths: `0xfffffff0270ce2f8` reads the `BootKC-rs` name, requires a
+  16-byte entry and slot count 1..4, calls `0xd9028` and `0xd59c8` with key `0x4b45524e`, and sets
+  flag `0x20000`; `0xfffffff0270cef30` initializes the BootKC region layout and requires 16 KB
+  alignment. Validation at `0xfffffff0270cf2c4..0xfffffff0270d08c0` enforces named region ranges
+  including `SPTM-ro`, `SPTM-rx`, `SPTM-rw`, `SPTM-le`, `BootKC-ro`, `BootKC-rs`, `BootKC-rx`,
+  `BootKC-bx`, `BootKC-rw`, `BootKC-le`, `xnu_el2_exception_vector`,
+  `xnu_exc_return_handler`, `xnu_ctrr_dispatch_table`, and `xnu_ro_pagetables_begin/end-1`.
+  Panic strings include `BootKC rs region does not fit xnu_ro_data` and `%s not fully within
+  BootKC ro region`.
+- Extracted serialized device tree (365,632 bytes) contains `memory-map` near file offset
+  `0x547c` and `carveout-memory-map` near `0x54e9`, plus `product`, `hibernate`,
+  `cold-boot-after-hibernate`, `no-hibernate-sleep`, `region-base`, and `region-size`. It does
+  not contain literal `BootKC`, `SPTM-ro`/`SPTM-rx`, `has-virtualization`, or
+  `mapping-enforcement-*` strings. Raw-string absence is not proof of runtime absence; iBoot
+  injection remains possible.
+- Kernelcache `kernel_v57.raw`: outer fileset `__DATA_SPTM` is `0xfffffe0008480000` (file
+  `0x147c000`, size `0x4c000`); inner XNU `__DATA_SPTM` is `0xfffffe000b788000` (file
+  `0x4784000`, size `0x4c000`). Both are statically zero; runtime population via BootKC/boot/remap
+  paths means static zeros are not evidence of absence.
+
+**Honest status.** No SPTM/TXM monitor bypass yet. The new concrete XNU->TXM/SK route is:
+XNU HVC dispatch command 5/6 -> event 3/4 from `STATE_XNU` -> fixed call ID targeting TXM/SK
+slot 0 -> bit-1 hop gate requiring XNU's saved x0 to point to a type-0x2e FTE -> TXM/SK handler.
+The immediate next question is whether type-0x2e pages are legitimately mapped into XNU or can be
+misused/aliased, and how the type-0x2e allocator at `0xfffffff0270f85dc..0xfffffff0270f8684` and
+the translation helper `0xfffffff0270f2918` are guarded. Direct monitor-bypass odds remain in the
+low single-digit-to-~10% range until a real reachability or type-confusion flaw is proven.
