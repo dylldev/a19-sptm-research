@@ -12166,3 +12166,165 @@ live handler set. The unresolved high-value questions remain type-0x2e page owne
 and whether XNU can legitimately reach the cmd5 hop-gate path (or direct TXM wrapper) with an
 attacker-influenced type-0x2e pointer, plus the still-unresolved SK binary/interface. Direct
 monitor-bypass odds remain ~5-10% until a reachable flaw is proven.
+
+
+## 2027-01-02 (Correction: runtime-vs-static permission table bases; exact event selector and endpoint-flag gates; audited SK-domain command handlers reachable by XNU HVC; corrected the earlier 0xb70fc "CPU idle" note)
+
+This pass checked the remaining cross-domain/command-handler details from the previous entry and
+found two earlier inaccuracies plus one important reachability correction. No monitor bypass was
+found; the surface remains fail-closed.
+
+**Correction: the domain 1/domain 2 permission-table bases in the earlier 2027-01-02 entry are wrong.**
+
+- `0x103420` (state machine permission check) selects the endpoint permission table by the
+  call ID's owner/table selector byte at bits 48..55 (`owner`):
+  - `owner == 1` or `owner == 2`: runtime table at
+    `[0x270adea8] + owner*0x1e0 + group*0x18`, where group is bits 32..39.
+  - `owner == 0`, `3`, or `4`: static table at `0x270ad548 + owner*0x1e0 + group*0x18`.
+    That is domain 0 = `0x270ad548`, domain 3 = `0x270adae8`, domain 4 = `0x270adcc8`.
+- The earlier entry's "domain 1: `0x270ae088`, domain 2: `0x270ae268`" values are wrong. Those
+  two addresses are actually the static table plus `6*0x1e0` and `7*0x1e0` (and they sit inside
+  the exec-mode descriptor area); no code uses them as domain permission tables.
+- `0x102ee4` (REGISTER_DISPATCH_TABLE) uses the same split, keyed by the current caller-domain
+  byte at `perCPU+0xb00`: caller domains 1 and 2 write `[0x270adea8]+domain*0x1e0`; caller domains
+  0, 3, and 4 write `0x270ad548+domain*0x1e0`. `0xcef30` at boot registers groups 0, 1, 2, and 10
+  with permissions 2, 4, 8, and 0x10 respectively; because the boot caller is domain 0, these
+  populate the static domain-0 table slots that were observed there.
+- `0xcef30` also initializes the runtime pointers with
+  `DAT_0x270ad540 = BootKC-rs_runtime_base + 8` and
+  `DAT_0x270adea8 = BootKC-rs_runtime_base + 0x10`. Thus the XNU/TXM runtime endpoint table is
+  in BootKC-rs (inside the validated `xnu_ro_data`/BootKC-rs range), not in the SPTM data image.
+  The `[0x270ad540]` exception-return pointer the `0x1039e4` action dereferences is likewise
+  BootKC-rs+8.
+
+**Exact event selector in `0x103e88` (corrects/clarifies the older "bits 48..55 select the table" wording).**
+
+- Input is the call ID in `x0` (normally `x16`). `owner = bits 48..55`, `group = bits 32..39`,
+  `low8 = bits 0..7`.
+- `owner == 2` -> event 3 (`CALL_TXM`); `owner == 3` -> event 4 (`CALL_SK`).
+- `owner == 0`:
+  - if `group != 0` -> event 2 (`CALL_SPTM`);
+  - if `group == 0`:
+    - `low8 == 0x1b` -> event 12 (`GUEST_DISPATCH`), but only if global byte
+      `[0x270adff0] & 1` is set; otherwise it takes the `0x116418` fatal/assert path.
+    - `low8 == 0x1c` -> event 13 (`GUEST_EXIT`), with the same `[0x270adff0] & 1` gate.
+    - `low8 == 0x1e` -> event 14 (`HIB_BEGIN`), with no such flag gate.
+    - any other `low8` -> event 2.
+- `owner == 1` or `owner >= 4` -> fatal assert path (`0x116418`, code 0x2c).
+- The event is then dispatched to `0x103420` with `x0=event`, `x1=callID`.
+
+**`0x103ba4` endpoint-flag gates in states 20 and 22, and the real meaning of `0xb6474`'s second arg.**
+
+- `0x103ba4` reads the current state byte at `perCPU+0xb30` after loading the group table and
+  non-null handler:
+  - state `0x16` (22, `STATE_SPTM_REENTERED_BY_XNU`): requires endpoint record byte `[record+8]`
+    bit 0 set; otherwise fatal assert. It then calls the handler with `w1=1` unconditionally.
+  - state `0x14` (20, `STATE_PANIC_SPTM_CALLED_BY_XNU`): requires endpoint record byte `[record+8]`
+    bit 1 set; otherwise fatal assert.
+  - other states call the handler with `w1 = (hop_count > 1)`.
+- Endpoint record flags across all populated tables were re-checked:
+  - Only **group 0 slot 33** (`SPTM_FUNCTIONID_IOFILTER_PROTECTED_WRITE`, handler `0xf09f8`)
+    has flags `3` (both bits 0 and 1).
+  - Only **group 10 slot 5** (`SPTM_HIB_ENDPOINTID_IOFILTER_PROTECTED_WRITE`, handler `0xd86c8`)
+    has flags `2`. Its domain-0 table permission is `0x10` (domain-4/HIB only), so an XNU caller
+    in state 20 still fails the earlier `0x103420` permission check for that record.
+  - The eight CPUTRACE records with flags `1` are group 9 `PA_SET_BASE`, `PA_START`, `PA_STOP`,
+    `VA_INIT`, `VA_DEINIT`, `VA_SET_BASE`, `VA_START`, and `VA_STOP` (all normally
+    XNU-callable).
+  - Therefore state 22's bit-0 gate allows XNU only group 0 slot 33 plus the flag-1 CPUTRACE
+    operations; state 20's bit-1 gate allows XNU only group 0 slot 33 (already XNU-callable in
+    normal state 5). Neither state adds privilege relative to state 5.
+- `0xb6474` (the common handler invoker):
+  - loads x0..x7 from `[perCPU+0xb40]`;
+  - if `w1 == 0`, it derives DAIF from the saved caller SPSR at the hop context
+    (`(saved_spsr & 0x3c0) | 0x200`, i.e. IRQ/FIQ/A restored from the caller, debug masked);
+    if `w1 != 0`, it forces DAIF=`0x3c0` (all interrupts masked);
+  - calls the handler with `blraaz`, then masks DAIF and stores the return x0..x7 back into
+    `[perCPU+0xb40]`.
+  - So state 22's forced `w1=1` only means "run the handler with interrupts fully masked", not a
+    privilege change.
+
+**Domain 3 (SK) command handlers: XNU at EL1 can reach them via architectural `HVC #0`.**
+
+- `HVC` from EL1 always targets EL2 independently of the current state, and the mode-1 router
+  entry (`0xb7f1c`) saves x0..x7, increments hop count, sets `x0=x16`, `x1=1`, and enters
+  `0x104618`. Nothing authenticates the caller as SK beyond the EL1 execution level itself, so
+  XNU kernel code (or a kernel R/W control-flow pivot) can invoke the domain-3 command handlers.
+  The state machine still uses the current state (`STATE_XNU`, 5) and q2=1 for XNU, so the
+  handlers below are fail-closed from state 5:
+  - **cmd0 `0x104d14`**: simply dispatches event 2 with callID=x1. From state 5 this is an
+    ordinary XNU-permitted `CALL_SPTM`; the only difference is that the router's mode-1 path
+    saves `s3_6_c15_c10_0` (instead of `sp_el0`) into hopctx+0xa0 and RETURN later writes it to
+    `sp_el0`.
+  - **cmd1 `0x104af4`**: decrements hop count; if state==1 it first saves the full EL1/EL12
+    sysreg bank (TTBR0_EL12.., SCTLR_EL12, MDSCR_EL1, c10_0/c10_1, etc.) into perCPU+0x8b8..
+    Then it calls `0x10441c` (restores HCR=`0x488000000`, i.e. E2H|RW|TGE, plus EL1 control
+    registers), executes `isb`, and dispatches event 5. From state 5 event 5 has no transition, so
+    it panics; from state 6 event 5 goes to `0xb6528`, which requires hop count==1, but cmd1 has
+    already decremented it to 0, so that path hangs (DoS only).
+  - **cmd2 `0x104aac`** (the notable one): does **not** check state or decrement hop count. It
+    calls `0x10441c`, loads the saved XNU x0 from `[perCPU+0x40]`, passes it through
+    `0xf2918`, sets `spsel=0`, `x0=translated`, `x1=0`, `x2=1`, `x29=x30=0`, and branches to
+    `0xb70fc`.
+  - **cmd3 `0x104964`**: decrements hop count and requires bits 2..7 of the saved XNU x0 to be
+    zero (low6 in 0..3); with remaining hop count==1 it sets perCPU+0x3c0 to a PAC-signed
+    `0xb8144` and dispatches event 7. With hop count==1 (the HVC entry value) the decrement leaves
+    0, so the `cmp x8,#1` test fails and it takes the fatal assert path at `0x104998`. Event 7 is
+    also invalid from state 5 anyway.
+- **Correction to the 2026-12-30 entry that described `0xb70fc` as low-level CPU idle/power
+  management.** Disassembly shows it is the exception/context-dispatch helper reached from
+  domain-3 cmd2 and domain-2 cmd2; the WFE loop at `0xb75ec` is only its failure/hang exit.
+  - It optionally updates the structure at `[0x27119028]` (fields +0x10/+0x38/+0x40) and calls
+    `0xf325c` when `x1==0`.
+  - If `SPSel == 1` (normal when entered from an EL1 exception), it restores/clears the pending
+    EL1 state, then at `0xb7404` writes domain byte 5 to `perCPU+0xb00`, performs a halfword CAS
+    on `[0x2712000c]` from `0x8000` to the current CPU ID, and:
+    - on CAS failure: writes state 21 (`STATE_DISPATCH_PANIC_SPIN`) and enters the infinite
+      `dsb ish; wfe` loop at `0xb75ec`;
+    - on CAS success: writes state 19 (`STATE_XNU_PANIC`), stores the current context, restores
+      the hop-0 context (sp_el0 from hopctx+0xa0, SPSR from hopctx+0xb0), sets ELR to the
+      BootKC-rs pointer `[0x270ac4d0]` (`xnu_exc_return_handler`), zeroes hop count, and returns
+      through custom opcode `0x00201400`.
+  - If `SPSel == 0`, it performs the stack/context save and dispatches state-machine event 9
+    (or event 11 when the CAS fails); this path is not the one taken by an EL1 HVC.
+  - Consequence for XNU: an XNU `HVC` to domain-3 cmd2 lands in state 19 with the caller-domain
+    byte set to 5 and returns to the fixed BootKC-rs `xnu_exc_return_handler`. Until the next
+    state transition, state 19 has only event 2, and that transition writes q2=1 (restoring
+    caller domain 1) and moves to state 20, whose bit-1 endpoint gate permits only the
+    XNU-callable group-0 slot-33 IOFILTER_PROTECTED_WRITE (already available in state 5). Other
+    events from state 19 are undefined and panic. No monitor-privilege gain was found.
+- **`0xbf914` explains the mode-3 XNU entry.** Boot code writes three custom sysregs:
+  `s3_6_c15_c8_2 = 0xfffffff0270cdd34`, `s3_6_c15_c8_1 = 0xfffffff0270b65e8`, and
+  `s3_6_c15_c10_2 = 0xfffffff027118000` (VBAR_EL2). Thus `0xb65e8` is the installed hardware entry
+  for the XNU custom monitor-call instruction, and `0x27118000` is confirmed as the live EL2
+  vector table. Decoding that table also confirms the lower-EL AArch64 sync entry is
+  `0xb7ca4` (the SVC/HVC/el0-unhandled dispatcher), while the current-EL sync entries are
+  `0xb8168`/`0xb83a4`.
+
+**HCR/TGE observation (open, not a claimed bug).**
+
+- Scanning the whole SPTM image for `msr hcr_el2` finds only 12 sites: boot CPU setup
+  (`0xb4038`, `0xbf0c0`, `0xbf4a4` set E2H|TGE), `0x1040b8` (SK entry), `0x10441c` (SK cmd1/2 and
+  `0xb70fc`), `0xb7524`, `0xf22a0`/`0xf22d0` (temporary clear/restore around TLB op),
+  `0x10b850`/`0x10b85c` (temporary set/restore), `0x113ef0` (guest_enter), and `0x1142e0`
+  (guest_exit). `0xb6038` CALL_TXM does not write HCR.
+- The lower-EL vector's generic unhandled-sync path (`0xb7fcc`) reports
+  `[SK] Unhandled synchronous exception taken from GL0/GL1` when HCR is
+  `0x0100030480000000`, or `[TXM] Unhandled synchronous exception taken from GL0` otherwise, and
+  then hangs. That shows EL2 exception routing is expected for SK/TXM contexts; it does not by
+  itself establish which HCR value XNU runs with. The architectural SVC path at `0xb7e04` only
+  accepts SVC #0 (TXM mode-2 router entry) and SVC #0x25/#0x26 (toggle SPSR bits and eret); all
+  other SVC immediates hang, which is consistent with XNU user SVCs being handled at EL1 while
+  TXM runs at EL0 (CALL_TXM sets SPSR=0x3c0). The exact place where TGE is switched between XNU
+  and TXM/SK was not proven in this pass; do not build an exploit theory on TGE without resolving
+  it.
+
+**Honest status.** No monitor bypass. The corrected reachability picture is: XNU at EL1 can
+invoke SK domain-3 commands via `HVC`, but from state 5 all four commands either reduce to an
+ordinary XNU-permitted SPTM call, panic, or (cmd2) land in state 19/20 where only the already
+XNU-callable IOFILTER_PROTECTED_WRITE endpoint passes the gate. The static/runtime permission
+table split is now exact, and the two apparent stale claims in the earlier 2027-01-02 entry are
+retracted above. The strongest remaining concrete leads are still the type-0x2e endpoint-page
+ownership/aliasing question and whether XNU/BootKC-rs writable aliasing can affect the runtime
+endpoint tables or `[0x270ad540]` in BootKC-rs; direct monitor-bypass odds remain ~5-10% until a
+real reachable flaw is demonstrated.
