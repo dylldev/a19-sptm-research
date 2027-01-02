@@ -11474,3 +11474,164 @@ proven by this pass.
   personalization or trust decisions; the visibility of the parser-length
   over-read tail to an XNU caller; and the unresolved Image4 engine
   registration. No monitor bypass is claimed from this pass.
+
+## 2027-01-01 (Mapped the Image4 kext's IOService/IOUserClient class hierarchy, its boot-time nonce setup, and the libImage4_V2 interface handoff; no SPTM/TXM bypass found, but the user-client external-method surface is now concrete)
+
+**Class hierarchy (verified from class-init code and constructors, not source names).**
+
+- Image4 (`metaclass 0xfffffe000ba70fd0`, class name `"Image4"` at
+  `0xfffffe0007b5c758`, instance size `0x88`) subclasses **IOService**
+  (`metaclass 0xfffffe000b87ef58`). Instance vtable address point
+  `0xfffffe0008442348`; metaclass vtable address point `0xfffffe00084428a0`.
+  `mod_init` at `0xfffffe000a928f10` calls OSMetaClass ctor `0xb32f604` and
+  then stores the metaclass-vtable pointer `0x84428a0` at `[0xba70fd0]`.
+  Instance overrides vs IOService (`vtable 0xfffffe0007f12e08`):
+  `+0x00 -> 0xa928be0`, `+0x08 -> 0xa928be8`, `+0x38 -> 0xa928c30`
+  (`getMetaClass` returning `0xba70fd0`), `+0x2b0 -> 0xa928cac`,
+  `+0x2b8 -> 0xa928e94`.
+- Image4UserClient (`metaclass 0xfffffe000ba70ff8`, class name
+  `"Image4UserClient"` at `0xfffffe0007b5cb7d`, instance size `0xd8`)
+  subclasses **IOUserClient** (`metaclass 0xfffffe000b87e920`). Instance vtable
+  address point `0xfffffe0008442928` (constructor `0xa9297d8` allocates `0xd8`
+  bytes and stores this vtable pointer), metaclass vtable address point
+  `0xfffffe0008442f10`; `mod_init` at `0xa929ae0`. Instance overrides vs
+  IOUserClient (`vtable 0xfffffe0007ee4070`): `+0x00 -> 0xa929778`,
+  `+0x08 -> 0xa929780`, `+0x38 -> 0xa9297c8` (`getMetaClass` returning
+  `0xba70ff8`), `+0x2b0 -> 0xa929988`, `+0x540 -> 0xa929a48`,
+  `+0x550 -> 0xa929844`, `+0x560 -> 0xa929a04`.
+- **Correction:** the earlier note listing Image4UserClient's vtable as
+  `0x84427a0` was wrong. `0x84427a0` is not that class's instance vtable; the
+  vtable pointer written by the Image4UserClient constructor (`0xa9297d8`) is
+  `0x8442928`.
+
+**Slot +0x2b0 is `IOService::start`, not a standalone nonce setter.**
+
+- The IOService base method at `0xfffffe000b3bad04` logs
+  `"%s (%s): FAILED MAC check in ::start()\n"` (`0xfffffe00070c21ab`) and
+  returns false on MAC-check failure, confirming that vtable slot `+0x2b0` is
+  `IOService::start(IOService *)`.
+- `Image4::start` (`0xa928cac`) first calls `super::start(provider)` through
+  the IOService vtable via GOT `0x8445540` -> `0x7f12df8` (IOService vtable
+  symbol base; address point `+0x10`), using PAC offset `+0x2c0` (address-point
+  slot `+0x2b0`). If it returns false, it takes the error branch at
+  `0xa928e80` -> `0xa937a98`.
+- On success it locks `[0xba70f68]` (set up by Image4 kext init `0xa928b50`;
+  init also calls stubs `0xa939c58`/`0xa939c68` and `0xa939d68`/`0xa939d78`,
+  and finally calls stub `0xa939d18` -> GOT `0x8445438` -> `0xb389808` with
+  `0x8443388`), checks the init flag `[0xba70fc8]`, calls `0xa936fc4`,
+  `0xa936a28`, and three checks `0xa935600`/`0xa935904`/`0xa935a3c` against
+  state `0xba70f70`. Failures branch to `0xa937ac8`/`0xa937b00`/`0xa937b38`.
+- If the flag was clear, it iterates table pointer `[0xba70fb8]` and count
+  `[0xba70fc0]` (stride `0x78`); for each entry it calls
+  `0xa936134(entry, &digest)`. If that returns 0 it calls
+  **`0xa939d58` -> GOT `0x8445458` -> `0xb1fc408`** with
+  `(w0=[entry+0x14] type, x1=&digest, x2=[sp+0x40] length)`, i.e. XNU's TXM
+  cmd `0x34` nonce-digest setter. If `0xa936134` returns nonzero it calls
+  `0xa928ebc`. It then calls `0xa939d08` -> `0x902d12c`, sets
+  `0xba70fc8=1`, unlocks, calls IOService slot `+0x2a0` (`0xb3bade0`, likely
+  `registerService`) with `w1=0`, and returns true.
+- **Critical open unknown:** both `0xba70fb8` and `0xba70fc0` are zero in the
+  static file, no direct code writer was found by the corrected ADRP scan, and
+  no chained-fixup/data pointer to either address was found in any outer
+  segment. Thus the manifest nonce loop is inactive unless something outside
+  the static kernel collection populates those globals at runtime (unresolved).
+  The static 12-entry manifest-property table at `0xba709c0` (stride `0x78`,
+  getter `0xa9374dc` returning base and count `0xc`) is **not** referenced by
+  `Image4::start`; no BL caller or data pointer to `0xa9374dc` was found
+  either, so that table/getter may be unused or referenced only externally.
+
+**libImage4_V2 interface table at `0x8443388` (passed to XNU at init).**
+
+- Image4 kext init `0xa928b50` calls stub `0xa939d18` -> GOT `0x8445438` ->
+  XNU function `0xb389808` with `x0=0x8443388`. `0xb389808` stores it in XNU
+  global `0x7ed1060` if zero, else panics
+  `"libImage4_V2 interface already set @%s:%d"` (file `image4_v2.c`).
+- Table entries (chained-fixup pointers; six live entries):
+  - `+0x00 -> 0xa92c1a0`: context init; requires `x1 == 0x490`; checks
+    `[0x84435b0] == 0`; sets byte `0x84435a8=1`; stores `x0` (context base) at
+    `0x84435b0`; queries `/chosen`, `/product`, `/defaults`,
+    `/chosen/manifest-properties`, `/chosen/asmb` via `0xa936a68` into globals
+    `0x8443580`, `0x8443588`, `0x8443590`, `0x8443598`, `0x84435a0`;
+    failure path `0xa92c568`.
+  - `+0x08 -> 0xa92c304`: `set_nonce_digest(type, digest, len)`; gate:
+    `0xa939de8` (PPL-context check) OR `[0x84435a8]` flag; requires
+    `[0x84435b0]` nonnull, type `< 0x11`, len `< 0x31`, target slot `+0x38
+    == 0`; copies digest to `[slot+8]`, stores len at `+0x38`. Violations
+    panic via `0xa939dd8` (`"Image4: invalid nonce type for setting digest:
+    %u"` etc.).
+  - `+0x10 -> 0xa92c40c`: `roll_nonce(type)`; same PPL/flag gate; type
+    `< 0x11`; sets byte0 of slot `type*0x40` to 1.
+  - `+0x18 -> 0xa931a54`: 4-arg operation used by
+    `Image4UserClient::objectLoad` for Diavlo Root CA load.
+  - `+0x20 -> 0xa931c30`: 2-arg operation used by `objectLoad` for local
+    policy load.
+  - `+0x28 -> 0xa92c498`: returns 8.
+- Adjacent helpers: `0xa92c4a4` returns `0x84435b8` after the same gate, and
+  `0xa92c4fc` is a non-table nonce getter that validates type/rolled/digest
+  and copies `0x38` bytes out to `x1`.
+- XNU also has sibling handoffs: `0xb389890` stores `x0` into **`0x7ed1068`**
+  (panic `"AppleMobileFileIntegrity interface already set @%s:%d"`, file
+  `amfi.c`), and `0xb38a018` stores into `0x7ed1070` (libCoreEntitlements).
+  **No direct code reader or data pointer to any of `0x7ed1060`/`0x7ed1068`/
+  `0x7ed1070` was found in this kernel collection**; the handoffs themselves
+  are the only code references (duplicate checks). XNU-side consumption is
+  unresolved/possibly elsewhere or dead in this image.
+- **Corrections:** earlier notes said `0xb389808` was the sole caller of
+  `0xa939c58`/`0xa939c68`; actually those are called by Image4 init at
+  `0xa928b60`/`0xa928b6c`. Earlier notes also said `0xb389890` installs the
+  AMFI interface at `0x7f0e990`; the disassembly shows it writes `0x7ed1068`.
+  Where `0x7f0e990` is populated/used remains unverified.
+
+**Image4UserClient external-method surface (user-reachable only after the
+`initWithTask` entitlement gate).**
+
+- `Image4UserClient::initWithTask` at vtable `+0x550` (`0xa929844`) checks the
+  owning task (x1) for one of: `com.apple.private.image4.user-client`,
+  `com.apple.private.security.AppleImage4.user-client`, or
+  `com.apple.private.pmap.load-trust-cache` with value
+  `personalized.cryptex1.update-brain`; if none, logs
+  `"Image4: owning task is not entitled for user-client access"` and returns 0.
+  On success it tail-calls IOUserClient base `+0x550` (`0xb43eb14`).
+- `externalMethod` at `+0x540` (`0xa929a48`): selector `< 9` indexes the
+  9-entry `IOExternalMethodDispatch` table at `0x8442f88` (entry size `0x18`)
+  and tail-calls IOUserClient base `+0x540` (`0xb43ebc8`); selector `>= 9`
+  logs `"Image4: invalid user-client selector: %u"` and returns `0xe00002c7`.
+- Dispatch table (`fn, scalarIn, structInSize, scalarOut, structOutSize`):
+  - sel0 `0xa928f74` (1,0,0,64)
+  - sel1 `0xa929048` (1,0,0,64)
+  - sel2 `0xa929100` (1,0,0,64) - checks
+    `com.apple.private.img4.nonce-seed` (returns status 9 if missing)
+  - sel3 `0xa9291d4` (1,0,0,64)
+  - sel4 `0xa92928c` (1,0,1,0) - rolls nonce type from scalar input via
+    `0xa935ae4`, then `0xa936454`, then **`0xa939d48` -> GOT `0x8445450` ->
+    `0xb1fc480`** (XNU TXM cmd `0x35` roll_nonce); no per-method entitlement
+    string in this action itself.
+  - sel5 `0xa9292f8` (0,40,1,0) - `Image4UserClient::objectLoad`: mode0
+    requires `com.apple.private.img4.set-supplemental-root`, copies in
+    manifest/payload, calls iface3 `0xa931a54`, then if a PPL check returns
+    nonzero calls **`0xa939d28` -> `0xb1fc4ec`**; mode1 requires
+    `com.apple.private.img4.set-local-policy`, calls iface4 `0xa931c30`, then
+    calls **`0xa939d38` -> `0xb1fc50c`**; other modes return 5.
+  - sel6 `0xa929620` (1,0,0,16)
+  - sel7 `0xa9296b4` (0,24,1,0)
+  - sel8 `0xa928bc8` (0,40,1,0) - stub returning `0xe00002c7`.
+- `Image4UserClient::start` at `+0x2b0` (`0xa929988`) verifies the provider is
+  an Image4 (`0xba70fd0`) via `0xa939ac8`, then calls `IOService::start`
+  through IOUserClient vtable symbol base `0x7ee4060` + `0x2c0` (address-point
+  slot `+0x2b0`). The `+0x560` override (`0xa929a04`) calls vtable slot
+  `+0x2f0` with `w1=0` and returns 0 (likely clientClose/clientDied family;
+  not named in this pass).
+
+**Solid vs. unknown.**
+
+- Solid: class hierarchy/metaclass sizes/vtable address points, slot
+  identities for start/initWithTask/externalMethod, the libImage4_V2 table
+  contents and PPL/flag gates, TXM wrapper reachability from selectors 4/5 and
+  from `Image4::start`, and the zero/absent static writers/readers noted above.
+- Unknown / not proven: who populates `0xba70fb8`/`0xba70fc0`; who consumes
+  XNU `0x7ed1060`/`0x7ed1068`/`0x7ed1070`; what `0xa935ae4`/`0xa936454` check
+  in selector 4 (and whether that check can be passed unentitled); whether any
+  selector lacks a runtime check that can be abused; whether `0xa931a54`/
+  `0xa931c30` or the TXM cmd `0x34`/`0x35`/`0x2d` handlers have a
+  validation/memory-safety flaw; and whether an unentitled user can reach the
+  user client through a nonstandard path. No SPTM/TXM bypass is claimed.
