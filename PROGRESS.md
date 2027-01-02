@@ -12328,3 +12328,42 @@ retracted above. The strongest remaining concrete leads are still the type-0x2e 
 ownership/aliasing question and whether XNU/BootKC-rs writable aliasing can affect the runtime
 endpoint tables or `[0x270ad540]` in BootKC-rs; direct monitor-bypass odds remain ~5-10% until a
 real reachable flaw is demonstrated.
+
+## 2027-01-02 (Correction to the active shared-TTBR1 linear-map hypothesis: SPTM's root is its VHE EL2&0 root; XNU's EL1 TTBR1 is saved/restored separately via ttbr1_el12)
+
+This closes the active "SPTM linear map may be mapped into XNU's TTBR1 root" lead as a false
+premise, before it was written up as a finding. No prior log entry claimed it; it was the
+working hypothesis carried into this pass, and the binary evidence below refutes it.
+
+- **SPTM runs at EL2 with VHE enabled.** The boot path at `0xfffffff0270b4020` checks
+  `currentel == EL2`, then at `0xb402c`-`0xb4038` reads `hcr_el2`, ORs `0x8000000` (bit 27,
+  TGE) and `0x400000000` (bit 34, E2H), and writes `hcr_el2` back. `E2H=1` is the VHE enable.
+  Under VHE, an EL2 access to the `_EL1` register encoding aliases the **EL2&0** translation
+  regime; the **EL1&0** registers used by the actual EL1 payload are accessed through the
+  `_EL12` encodings.
+- **`DAT_270ae248` is installed as SPTM's EL2&0 TTBR1, not XNU's EL1 TTBR1.** At
+  `0xf6c64`-`0xf6cb8`, SPTM loads `DAT_270ae248` (`[x19+0x248]`), clears bit 0, and executes
+  `msr ttbr1_el1, x8` at `0xf6cb8`. With `E2H=1` and execution at EL2, this writes the
+  EL2&0 (VHE-aliased) TTBR1. It does **not** program XNU's EL1 TTBR1. Therefore the PAPT /
+  linear-map hierarchy built under `DAT_270ae248` by `0xf4a3c` is in SPTM's private root, and
+  the earlier worry that XNU could simply read/write SPTM pages at those linear-map VAs via a
+  shared TTBR1 root is unsupported.
+- **SPTM explicitly saves/restores the real EL1&0 TTBR1 through the `_EL12` alias.**
+  - On EL1-context save (`0x104af4` / path at `0x104b10`): `mrs x8, ttbr0_el12` is stored to
+    `[x0+0x8b8]` and `mrs x8, ttbr1_el12` is stored to `[x0+0x8c0]` (`0x104b18`-`0x104b1c`),
+    along with the EL1 `cpacr_el12`, `mair_el12`, `tcr_el12`, and `sctlr_el12` bank.
+  - On EL1-context restore before `eret` (`0x1040b8`; callers at `0xb61a4` and `0xb70e0`):
+    `ttbr0_el12` is loaded from `[param_1+0x8b8]` and `ttbr1_el12` from `[param_1+0x8c0]`
+    at `0x104138`/`0x104140`. The same function writes
+    `hcr_el2 = 0x0100030480000000` (E2H=1, TGE=0) at `0x1040c8`, returning to the EL1&0
+    translation regime with XNU's own TTBR0/TTBR1 bank.
+  - An EL2 instruction-access of `ttbr1_el12` cannot be the same register as the
+    VHE-aliased `ttbr1_el1` used at `0xf6cb8`; that is the architectural point of the
+    `_EL12` encoding. The save/restore pair therefore proves XNU's TTBR1 and SPTM's TTBR1 are
+    distinct translation contexts.
+- **Consequence / remaining scope.** The direct "XNU shares SPTM's root and can write SPTM
+  code/data through SPTM's linear map" avenue is ruled out. This does **not** prove XNU's own
+  pmap root can never map a type-0x2e or other SPTM-owned page through some other path; that
+  would require auditing XNU's pmap/SPTM page-mapping interface and the actual runtime value
+  of XNU's TTBR1. It only removes the shared-root shortcut. The type-0x2e ownership/aliasing
+  and BootKC-rs/endpoint-table questions remain the concrete leads.
