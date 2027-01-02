@@ -11698,3 +11698,38 @@ proven by this pass.
 - Honest probability of this path producing an actual SPTM/TXM monitor bypass
   remains low-to-moderate (~10-20%); it is an attack-surface map, not an
   exploit.
+
+**Correction/refinement on selector 4 and the TXM nonce commands.**
+
+- Selector 4's `0xa936454` calls `0xa937994(type)`, which calls
+  `0xa9376e4(type, &env)` to build an AppleImage4 environment object. Types
+  2..13 map to environment kinds (0/2..9); other types return status 5 with
+  `"Image4: unable to resolve AppleImage4 environment: %u\n"`. Environment
+  creation goes through `0xa939cd8` -> `0x902c4a8`; failure logs
+  `"Image4: unable to allocate legacy environment\n"` and returns 0x19.
+- `0xa937994` then calls `0xa939ce8(env)` -> `0x9020d78`, which performs the
+  AppleImage4 service operation; if it returns nonzero, it logs
+  `"Image4: error rolling nonce with AppleImage4: %d\n"` and returns 0x18.
+  Only after that succeeds does `0xa936454` set bit 1 at entry+0x19 and
+  `0xa935f04` write the nonce slot (via `0xa936cf0`, error
+  `"Image4: unable to write nonce slot: %u\n"`), after which selector 4 calls
+  the XNU TXM cmd `0x35` wrapper `0xb1fc480`.
+- Thus selector 4 is **not** a direct unauthenticated roll into TXM: it requires
+  the user-client open entitlement, a successful AppleImage4 environment
+  transaction, and the slot write. I did not resolve whether the AppleImage4
+  service side enforces its own caller entitlement; that remains unknown.
+- Confirmed TXM command cores: cmd `0x35` (`0x6f834`) only checks type `< 0x11`
+  and stores byte 1 at `registry[type*0x40]`; it has no entitlement check and
+  no write-once guard. Cmd `0x34` (`0x6f790`) checks type `< 0x11` and length
+  `< 0x31`, and has a write-once check at slot+0x38 (panics via 0x39764 on
+  violation); it also has no entitlement check. Both are reached from XNU
+  wrappers that perform no entitlement check; from EL1 (kernel r/w) they are
+  directly callable, but they only affect the nonce registry bytes and do not
+  alter SPTM/TXM page tables, trust-cache permissions, or EL2 state.
+- This reduces the promise of the Image4UserClient path for a *monitor* bypass
+  further: it is an Image4 anti-replay/policy interface, and the remaining
+  unknown is whether the AppleImage4 service or the manifest/local-policy
+  parsers have a memory-safety or authorization flaw that TXM/SPTM depends on.
+  The ~10-20% estimate from the previous entry was for any TXM/SPTM bypass;
+  the direct-monitor-bypass odds look lower, with the parser/service attack
+  surface being the only reason it is not zero.
