@@ -11876,3 +11876,98 @@ The immediate next question is whether type-0x2e pages are legitimately mapped i
 misused/aliased, and how the type-0x2e allocator at `0xfffffff0270f85dc..0xfffffff0270f8684` and
 the translation helper `0xfffffff0270f2918` are guarded. Direct monitor-bypass odds remain in the
 low single-digit-to-~10% range until a real reachability or type-confusion flaw is proven.
+
+---
+
+## 2027-01-02 (Correction: exec-mode->domain masks, XNU SPTM-call ABI, and vector-base writes)
+
+**Correction: earlier mode-descriptor and HVC interpretation was wrong.**
+
+- The exec-mode descriptors at `0xfffffff0270ae000` (stride `0x40`) are **not** zero. The previous
+  dump used a truncated address as a file offset. With the full VA, each descriptor has a chained
+  name pointer at `+0x00` and a static value at `+0x10`:
+  - mode 0 `EXEC_MODE_SPTM_DEFAULT` (`+0x10 = 0x4`)
+  - mode 1 `EXEC_MODE_SK_DEFAULT` (`+0x10 = 0x0`)
+  - mode 2 `EXEC_MODE_TXM_DEFAULT` (`+0x10 = 0x1`)
+  - mode 3 `EXEC_MODE_XNU_DEFAULT` (`+0x10 = 0x11`)
+  - mode 4 `EXEC_MODE_XNU_ROZONE_RW` (`+0x10 = 0x0`)
+  - mode 5 `EXEC_MODE_XNU_USER_DEFAULT` (`+0x10 = 0xc0`)
+  - mode 6 `EXEC_MODE_XNU_USER_JIT_RW` (`+0x10 = 0x0`)
+  - mode 7 `EXEC_MODE_XNU_USER_TPRO_RW` (`+0x10 = 0x0`)
+  The meaning of `+0x10` is unresolved; `+0x20` is the calling-domain byte initialized at boot.
+- The initializer at `0x0f5394..0x0f5504` writes `+0x20` from five static masks:
+  - `0xfffffff0270ac890` = `0x1` -> domain 0 (SPTM): mode 0
+  - `0xfffffff0270ac8c0` = `0xf8` -> domain 1 (XNU): modes 3,4,5,6,7
+  - `0xfffffff0270ac8f0` = `0x4` -> domain 2 (TXM): mode 2
+  - `0xfffffff0270ac920` = `0x2` -> domain 3 (SK): mode 1
+  - `0xfffffff0270ac950` = `0x0` -> domain 4 (XNU_HIB): no execution mode
+  Therefore the earlier claim "exec-mode-1 -> calling-domain-1 is strongly implied" is wrong:
+  **mode 1 is SK_DEFAULT and maps to SK domain 3; mode 2 is TXM_DEFAULT and maps to TXM domain 2;
+  modes 3-7 are XNU and map to XNU domain 1.** Domain 4 has no caller execution mode.
+- This also corrects the call-path labels:
+  - Lower-EL SVC #0 (`0xb7e04` -> `0xb7e6c` -> `0xb7f0c`) passes `x1=2` = TXM_DEFAULT; it is the
+    TXM->SPTM call path, not XNU.
+  - Lower-EL HVC (`0xb7f1c` -> `0xb7fb8` -> `0xb7fbc`) passes `x1=1` = SK_DEFAULT; it is the
+    SK->SPTM call path, not XNU.
+  - SVC #0x25/#0x26 only toggle `s3_6_c15_c10_3` bits `0x1c0` and ERET; they are not calls.
+  - XNU_DEFAULT mode 3 is entered at `0xb65e8`, a separate `bti j` entry after the RETURN action
+    `0xb6528` ends with custom opcode `0x00201400` at `0xb65e4`. `0xb6528` restores the saved
+    caller context and transfers back; `0xb65e8` saves x0..x7, sets `x0=x16`, `x1=3`, and branches
+    to `0x104618`. The exact hardware transition from XNU's custom call opcode to `0xb65e8` is not
+    statically resolved, but the ABI matches exactly.
+- In the state-machine transition records, `+0x10` is the next/current domain and `+0x18` is flags.
+  Correcting the earlier wording: the only transition in the table with bit 1 set is state 5
+  (`STATE_XNU`) event 3 (`CALL_TXM`), flags `0x3`. Event 4 (`CALL_SK`) has flags `0x1` and no hop
+  gate. The earlier claim that event 3/4 both require a type-0x2e FTE is therefore wrong for event 4.
+
+**XNU SPTM-call ABI and call-ID fields (verified in kernelcache).**
+
+- Kernelcache outer-fileset file offset `0x44e1bbc` maps to static VA `0xfffffe000b4e5bbc`
+  (outer `__TEXT_EXEC`; add KASLR slide `0x3da90000` for runtime). This is a wrapper for target
+  domain 3 (SK): `mov w16,w0; movk x16,#3,lsl #48; mov x10,x1; ldp x0..x7,[x10]`; then a global
+  flag check and either custom opcode `0x00201420` or alternate undecoded opcode `0xd4e00000`.
+- `0xfffffe000b4e5bf8` (file `0x44e1bf8`) is the same wrapper for target domain 2 (TXM) with
+  `movk x16,#2,lsl #48`.
+- `0xfffffe000b4e5c44`, `0xfffffe000b4e5c64`, and `0xfffffe000b4e5c88` set x16 to
+  `0x0400_0000_0000_0000`, `0x0500_0000_0000_0000`, and `0x0600_0000_0000_0000` (router cmd 4/5/6,
+  target domain 0 SPTM); `0xfffffe000b4e5cac` sets `0x0200_0000_0000_0000` (cmd 2, target domain 0).
+- Router `0xfffffff027104618` field extraction confirms the call-ID layout:
+  - `cmd = x0 >> 56` (bits 56..63), must be `< 7`; indexed into
+    `0x2701f508 + calling_domain*0x38 + cmd*8`.
+  - target domain = bits 48..55, must be `< 5`.
+  - endpoint/slot = bits 32..39.
+  - low 32 bits = callee command ID (TXM/SK); the TXM/SK wrappers put `w0` there.
+  - calling domain = descriptor[exec_mode]+0x20, must be `< 5`.
+  - Domain 1 (XNU) table has cmd0=`0x104e50`, cmd4=`0x104e30`, cmd5=`0x104e0c`, cmd6=`0x104dec`;
+    cmd2 is special-cased at `0x1046b4` when calling_domain==1 and jumps to `0x1048c0`.
+  - Domain-1 cmd0 handler `0x104e50` branches to the event selector `0x103e88` at `0x104e64`,
+    which maps target domain 2->event 3, 3->event 4, 0->event 2.
+- Consequence: XNU's SK/TXM wrappers use router cmd0 + target domain 3/2, so they pass through
+  domain-1 cmd0 -> `0x103e88` -> state 5 event 4/3. XNU->TXM event 3 runs the type-0x2e hop gate;
+  XNU->SK event 4 does not. XNU's cmd4/5/6/2 wrappers invoke SPTM domain-1 handlers directly and
+  are now a primary audit surface.
+
+**Vector-base correction.**
+
+- A third write to `s3_6_c15_c10_2` exists at `0xfffffff0270d0be8` (inside function
+  `0xfffffff0270d0bc8`) setting it to `0xfffffff0270bd000`. Callers are `0xd05b4` (immediately
+  after `0xd059c` calls `0xbf8e4`, which sets `0x27118000`) and CPU/XNU-entry paths `0xd2758`,
+  `0xd2910`, `0xd2918`.
+- Therefore the earlier statement "final exception vector table is `0xfffffff027118000`" is not
+  proven. Both tables are written on boot/CPU-entry paths. `0xbd000` entries capture ESR/ELR/FAR
+  and hang; `0x118000` contains the live SVC/HVC/guest lower-EL handlers. The active table per
+  domain/runtime stage remains unresolved.
+
+**Custom opcodes.**
+
+- `0x00201400`, `0x00201401`, `0x00201420`, and `0xd4e00000` are not decoded by Capstone or
+  current LLVM as standard A64. XNU's call wrappers choose between `0x00201420` and `0xd4e00000`
+  based on a global flag; SPTM uses `0x00201400` at context/return boundaries. They are clearly
+  control-transfer/monitor-call-related, but their exact architectural semantics are unknown.
+
+**Honest status.** No bypass yet. The most concrete new leads are: (1) XNU->SK event 4 has no
+type-0x2e hop gate, so SK slot 0 receives XNU's raw x0 and x16 call ID; auditing that requires an
+SK image not present in the extracted IPSW. (2) XNU-callable SPTM domain-1 cmd2/4/5/6 handlers
+(`0x1048c0`, `0x104e30`, `0x104e0c`, `0x104dec`) and cmd0 path `0x104e50`/`0x103e88` need
+argument-validation audits. (3) Type-0x2e page ownership/aliasing and the `0x0f85dc`/`0x0f2918`
+path remain unresolved. Direct monitor-bypass odds remain ~5-10% until a reachable flaw is proven.
