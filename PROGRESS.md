@@ -12412,3 +12412,47 @@ working hypothesis carried into this pass, and the binary evidence below refutes
     and `bulkReadWindowSize=16` when no socket carrier is active.
   - Uncertainty: this is static source analysis only; no device run was performed in
     this pass.
+
+---
+
+## 2027-01-02 (Terminus public R/W path mechanics re-verified from source; cleanReadAtAddress/cleanWriteAtAddress merge semantics confirmed, and the earlier "each qword read needs 4-alignment and a 0x30 source guard" wording is corrected)
+
+Re-verified directly from `/Users/dylandg920/projects/terminus/Terminus/sources/krw/krw.m`
+(this supersedes the previous entry's "Address constraints" bullet; the previous bullet's
+"each qword read needs 4-alignment and a 0x30 source guard" is wrong for this path):
+
+- `cleanReadAtAddress:output:size:error:` (krw.m ~6018) validates only:
+  `output != NULL`, `IsCanonicalKernelAddress(address)`, and
+  `address + size - 1` canonical (overflow-checked). It then reads whole 8-byte qwords:
+  `firstWord = address & ~7`, `lastWord = end & ~7`,
+  `wordCount = ((lastWord - firstWord) >> 3) + 1`. Each qword is fetched via
+  `read64AtAddress` at `wordAddress = cursor & ~7`, then bytes are `memcpy`'d into the
+  caller's buffer, so unaligned buffer IO is allowed.
+- Correction: the earlier statement that "each qword read needs 4-alignment and a
+  0x30 source guard" is retracted for the cleanReadAtAddress path. `cleanReadAtAddress`
+  itself requires only a canonical range; the 4-alignment/0x30 source-guard properties
+  belong to the underlying ANE `read64AtAddress` envelope, not to `cleanReadAtAddress`.
+- `cleanWriteAtAddress:input:size:error:` (krw.m ~6072) requires `size > 0`,
+  `input != NULL`, and a canonical range. It snapshots the aligned qwords touched:
+  `shadowStart = address & ~7`, `shadowLast = last & ~7`,
+  `wordCount = ((shadowLast - shadowStart) >> 3) + 1`, and
+  `payloadOffset = address - shadowStart`. It merges only the requested bytes via
+  `memcpy(desired + payloadOffset, input, size)`, writes only the qwords whose desired
+  value differs, each via `write64ExactAtAddress`, then verifies each written qword via
+  `read64AtAddress` and rolls back (rewrites original words) on any mismatch.
+- `write64ExactAtAddress` (krw.m ~2936) rejects store addresses with
+  `(address & 7) != 0` (`validateAlignedWriteAddress`), so every per-qword store is at
+  an 8-aligned address. Consequence: a 1-byte write of value 0 at address `X+2` (with
+  `X` 8-aligned) flips only byte 2 of the qword at `X`.
+- Dispatch re-confirmed in krw_api.m: `krw_kreadbuf` routes to `cleanReadAtAddress`
+  unless a bulk read session/socket carrier is active (and requires
+  `KRWCapabilityArbitraryMappedRead`); `krw_kwritebuf` routes to `cleanWriteAtAddress`
+  unless a bulk write session is active (and requires
+  `KRWCapabilityArbitraryMappedWrite`).
+- `krw_info` for `iphone18,3-24B119` is unchanged: readableBase=0xffff800000000000,
+  readableSize=0x00007fffffffffff, primitiveReadSize=8, sourceGuardSize=0x30,
+  bulkReadWindowSize=16; no socket carrier.
+
+Frame-FTE/type-byte work (frame FTE mining, type-byte-to-0 attack evaluation, XNU pmap/
+SPTM mapping call-site audit) is still open; the two delegated subagents failed before
+reporting, so those audits need to be redone.
