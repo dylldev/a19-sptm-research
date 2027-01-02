@@ -12456,3 +12456,161 @@ Re-verified directly from `/Users/dylandg920/projects/terminus/Terminus/sources/
 Frame-FTE/type-byte work (frame FTE mining, type-byte-to-0 attack evaluation, XNU pmap/
 SPTM mapping call-site audit) is still open; the two delegated subagents failed before
 reporting, so those audits need to be redone.
+
+---
+
+## 2027-01-02 (Frame-table mining redone: all frame tables are runtime-allocated SPTM-private pages, no static FTE address exists; type-byte-to-0 + retype chain is logic-valid but blocked at the FTE write; XNU pmap/SPTM wrapper call-site audit)
+
+This pass redoes the two failed audits (frame FTE mining + type-byte-to-0 evaluation, and the
+XNU pmap/SPTM mapping call-site audit). Bottom line: **no static frame FTE address exists, and
+the frame-table memory cannot be reached from XNU's kernel-VA read/write.** No bypass is proven.
+
+**1. Main frame table (PAPT): base, layout, ownership (verified from the binary).**
+
+- The main frame-table base pointer is **`DAT_fffffff0270ad538`** (not `0xfffffff0270ad510`; see
+the table correction below). In `FUN_fffffff0270f4a3c` it is set to
+`(param_3 - DAT_fffffff0270ae218) + DAT_fffffff0270ad040`, i.e. the SPTM-linear-map address of
+the bootloader's `first_avail_phys` argument (`param_3`, validated page-aligned with the
+`"invalid first_avail_phys"` panic). `DAT_0ad040` = received `param_1` (virt_base),
+`DAT_0ae218` = received `param_2` (DRAM phys base), `DAT_0ae220` = `param_2 + param_4`
+(DRAM end), and `DAT_0ad1c8` = `param_4 >> 14` (DRAM page count). The same base is re-set to
+the same `DAT_0ad088` value later in the function (the `ttbr1` switch block), so the table
+stays at `first_avail_phys`.
+- Size and placement: `DAT_0ad088 = base + DAT_0ad018*0x4000` with `DAT_0ad018` =
+`(param_3 - DRAM_base) >> 14`; table bytes = `DAT_0ad1c8 * 0x10`; table pages =
+`(DAT_0ad1c8*0x10 + 0x3fff) >> 14`; `DAT_0ad090` = last table page. So the frame table is
+DRAM placed by the boot memory handoff, **outside the SPTM Mach-O image** (it is not in any
+section; the image holds only the pointer variables).
+- Entry format, stride `0x10`, indexed by `(pa - DRAM_base) >> 14` covering all DRAM (e.g.
+`0xd189c`, `0xfbd88`, `0xf29b4`, `0x103420`): `+0` halfword = acquire/lock (0 when free; the
+`sptm_retype` acquire is `casah 0 -> 1`, and `0xfe370` treats 0 as "not acquired"); `+1` byte
+(fte+2) = type; `+3` byte bit 1 = pin bit (checked by `sptm_retype`); `+4` dword = flags /
+refcount-type data. The inverse helper `FUN_fffffff0270fe370` computes
+`PA = ((fte - [0xad538])*0x400 & 0x3fffffffc000) + [0xae218]`, confirming the stride and base.
+- The frame table's **own pages are marked type 2 (SPTM-owned, owner byte 0, class 0)** at
+`0xf4a3c` lines ~1176-1220: after the PAPT-range registration loop, pages
+`[DAT_0ad018, DAT_0ad018 + table_pages)` get `FTE+2 = 2`. (Checked that the loop's
+`uVar4/uVar9/uVar20` were not reassigned between the table-size setup and this loop.)
+- The two `"Frame has been left untyped during bootstrap"` scans (`0xd189c`, `0xfbd88`) walk
+this same table (direct index if the page is inside `[0xae218, 0xae220)`, else resolver
+`0x10002c`), read the type byte at `FTE+2`, and run before XNU starts; bit 22 of
+`DAT_fffffff027126140` is set at the end of `0xfbd88`. Re-confirmed: the untyped panic is a
+boot-time check, not a runtime check.
+- Static image check: `DAT_0ad538`, `DAT_0ad040`, `DAT_0ae218`, `DAT_0ad1c8`, `DAT_0ad150`,
+`DAT_0ad508..0xad528`, `DAT_121300` all read as zero bytes in `sptm.t8150.release.decompressed`.
+- **Correction to the handoff and to the 2026-12-30 note**: (a) `0xfffffff0270ad510` is NOT the
+main frame-table base. `DAT_0ad508` (count, max 0x400) / `DAT_0ad510` (pointer) is the
+pmap-io-range FTE table: `0xf4a3c` allocates it with `FUN_0f29b4(2,1,0)` (one type-2 page)
+and `0xf85dc` fills it from device-tree `/defaults/pmap-io-ranges` (entry types 0x42 for
+sig `0x534b494f`, 0x1c for `0x43545252`, 0x27 for `0x5253524f`, 0x28 for `0x544d5459`, 0x26
+for `0x52535444`, else 0x1b; `0x1008b0` adds type-0x1b IOMMU ranges). (b) The second table `DAT_0ad518` (count
+`DAT_0ad50c`, max 0x1800 entries = 6 pages) is 6 type-2 pages allocated by `FUN_0f29b4(2,6,0)` at `0xf4a3c` and
+filled by `0xf0db0` from device-tree nodes with `reg`/`reg-` properties using range-entry
+type 0x1a. Neither table is a "handoff table from XNU"; both are SPTM-built from the device
+tree, and both live in runtime-allocated SPTM-owned memory. Range-entry layout (from
+`0x100280`): `+2` type byte (class byte at descriptor+1 must be 6), `+4` dword flags, `+8`
+dword start page, `+0xc` dword count (low 24 bits, mask `0xffffff`). `0x10002c` looks up
+`pa>>14` in table 1 then table 2 and returns the matching entry (or 0); it only applies to
+`param_1 < 2^46` (physical addresses).
+- Six type-0x2e pages: `0xf85dc` allocates six pairs of type-1 + type-0x2e pages with
+`FUN_0f29b4(1,1,2)` / `FUN_0f29b4(0x2e,1,2)` and stores the translated linear-map VA of
+each type-0x2e page in the runtime array `DAT_0ad150[0..5]` (static zeros). The TXM handoff
+built by `0xd17c8` (`DAT_120148 = &DAT_0ad150`, count 6) and the SK handoff built by
+`0xd1a8c` (`DAT_1202f0 = &DAT_0ad150`, count 6) both carry this pointer/count. So the
+addresses of the type-0x2e pages exist only in SPTM memory, not in the image.
+- **Why the handoff's "static FTE VA + slide 0x3da90000" idea is wrong**: (a) no FTE table is
+part of the image, so there is no static FTE VA to slide; (b) the only `0x3da90000` in this
+log is the XNU kernelcache slide (line 11926 wrapper note), not an SPTM slide; no SPTM slide
+value is established anywhere in the log. Runtime `virt_base`, DRAM base, `first_avail_phys`
+and the frame-table VA are boot-time values not derivable from the Mach-O alone.
+
+**2. Type-byte-to-0 attack: logic check and reachability verdict.**
+
+- Write mechanics (from the previous entry, unchanged): a Terminus 1-byte write of 0 at
+`FTE+2` with FTE 16-byte aligned merges into the aligned qword (bytes 0..7 of the entry) and
+would store exactly one qword via `write64ExactAtAddress`, leaving `FTE+0` halfword, `+1`,
+`+3..+7` untouched. A quiescent XNU frame has `FTE+0 == 0`, so the `sptm_retype` acquire
+`casah 0 -> 1` would succeed.
+- **Reachability verdict: not reachable from XNU.** The frame table, both range tables and
+the type-0x2e VA array all live in SPTM's EL2&0 translation regime, whose TTBR1 root is
+private (previous entry: `ttbr1_el1` VHE write at `0xf6cb8`; XNU's EL1 TTBR1 saved/restored via
+`ttbr1_el12`). Terminus's public read/write works on XNU EL1 kernel VAs (HOST_VM_INFO64
+copyout relay); an EL1 access cannot translate an address mapped only under SPTM's root.
+Also, the frame-table pages are type 2 (owner 0 = SPTM), so XNU cannot get SPTM to map them:
+`sptm_map_page`/`sptm_map_table` check the target FTE type/permission/leaf bitmaps (audited
+earlier), and `sptm_retype`'s owner check rejects type-2 frames. So the first step (writing
+`FTE+2`) has no known route.
+- **Logic if the byte write were available (static check of `sptm_retype` 0x10a90c, type-0 and
+type-0x2e descriptors):** zeroing an XNU page's type byte makes the FTE type 0. Type 0's
+descriptor (`0xfffffff0270ae250`): owner byte 1 (XNU), class 6, `+0x28` = all-ones,
+`+0x30` = `0x0000000001000002`, outgoing transition bitmap `+0x40/+0x48` = all-ones, callbacks
+`+0x38/+0x68/+0x70` = shared default probes (low32 `0xfa368/0xfa360/0xfa358`). Calling XNU's
+RETYPE wrapper (`SPTM_FUNCTIONID_RETYPE`, handler `0xfffffff02710a90c`) with
+`(paddr, expected=0, new=0x2e, params=0)` would: (i) **skip the owner-domain check** because
+it is inside `if (expected_type != 0)` (only reached for nonzero expected); (ii) pass
+`current == expected` (`0 == 0`) in the non-0xb branch; (iii) pass the transition-bitmap test
+(type-0 descriptor allows all 128 targets, including 0x2e); (iv) skip the class!=6 acquisition
+panic (class(0)=6 and the acquire halfword is already 1); (v) skip the pin panic because
+type-0 descriptor byte `+0x31 & 3` is 0; (vi) run the default no-op callbacks (type 0 retype-out
+`0xfe358`, type 0x2e retype-in `0xfe360`, precheck `0xfe368` — the 0x2e descriptor's callback
+low32 values are `0xfa368/0xfa360/0xfa358`, the same defaults; a per-type scan of all 0x44
+descriptors shows 54/50/46 use these defaults for precheck/retype-in/retype-out and the rest
+have type-specific callbacks); (vii) set `FTE+2 = 0x2e` without touching the page contents.
+The type-0x2e descriptor is owner byte 2 (TXM), class 0, `+0x28 = +0x30 = 0`, empty
+transition bitmap. If 0x2e were the target, the page would become exactly the type-0x2e page
+the XNU->TXM event-3 hop gate (`0x103420`, bit-1 check) expects, with XNU-chosen contents —
+severe if some other FTE-corruption primitive is ever found. This pass found no such
+primitive.
+
+**3. XNU pmap/SPTM mapping call-site audit (wrapper-level, verified in kernel_v57.raw).**
+
+- Wrapper ABI verified from raw instruction bytes: XNU `std` wrappers set
+`x16 = (slot << 32) | op_index` and then issue the SPTM-call opcode. Example RETYPE wrapper
+`0xfffffe000b4e660c`: `movz x16,#1`; example group-3 wrapper `0xfffffe000b4e745c`:
+`movz x16,#0; movk x16,#3,lsl #32`. `slot` is the group descriptor index at
+`0xfffffff0270adeb0` (group 0 = `SPTM_FUNCTIONID`, table `0xfffffff027022360`), and
+`op_index` is the record index (`record VA = table + op_index*0x18`). This matches the TXM
+wrapper's `x16 = 0x100000003` (group 1, record index 3 = RETYPE at `0xfffffff0270229a8`).
+- XNU's group-0 wrappers with live callers, mapped to the corrected record names (record
+index = `(record VA - 0xfffffff027022360)/0x18`): LOCKDOWN idx 0 (1 wrapper), **RETYPE idx 1
+(31 callers)**, MAP_PAGE idx 2 (9), MAP_TABLE idx 3 (3), UNMAP_TABLE idx 4 (3), UPDATE_REGION
+idx 5 (11), UPDATE_DISJOINT idx 6 (5), UNMAP_REGION idx 7 (3), UNMAP_DISJOINT idx 8 (1),
+CONFIGURE_SHAREDREGION idx 9 (1), NEST_REGION idx 0xa (1), UNNEST_REGION idx 0xb (2),
+CONFIGURE_ROOT idx 0xc (9), REGISTER_CPU idx 0xe (1), SIGN_USER_POINTER idx 0x10 (1),
+AUTH_USER_POINTER idx 0x11 (1), REGISTER_EXC_RETURN idx 0x12 (1), CPU_ID idx 0x13 (1),
+SLIDE_REGION idx 0x14 (5), UPDATE_DISJOINT_MULTIPAGE idx 0x15 (10), IOFILTER_PROTECTED_WRITE
+idx 0x21 (1), SPTM_TAG_PAPT_MULTIPAGE idx 0x23 (2), SPTM_UNTAG_PAPT_MULTIPAGE idx 0x24 (2),
+SET_SHARED_REGION idx 0x27 (1), BATCH_SIGN_USER_POINTER idx 0x28 (1), SURT_ALLOC idx 0x29 (2),
+SURT_FREE idx 0x2a (1), CONDEMN_LEAF_TABLE idx 0x2b (1), UNCONDEMN_LEAF_TABLE idx 0x2c (1),
+SPTM_SERIAL_DISABLE idx 0x2e (1), OUTPUT_AREA idx 0x32 (1). (This replaces the misjoined
+cmd->name list computed from a name-filtered index; always use the record-address index.)
+- Other wrapper slots with callers exist for groups 3 (T8110 DART), 5 (SART), 6 (NVMe), 7
+(UAT); group 9 (CPUTRACE) wrappers exist (callers 0 in the wrapper file); group 10 (HIB) has
+wrappers with 0 callers; groups 13/14 (T6000/T8020) have wrappers with callers but their
+group descriptors are zero on this device (unregistered; fail closed per the earlier audit).
+- No XNU wrapper targets a frame-table write or a direct "set FTE type" operation; the only
+XNU-reachable operation that changes a frame's type is group-0 RETYPE, which runs the audited
+`sptm_retype` gates (alignment + DRAM range, type bounds <= 0x43, FTE acquire CAS, owner
+check for nonzero expected, current==expected, transition bitmap, pin checks). XNU's
+`SPTM_TAG_PAPT_MULTIPAGE`/`SPTM_UNTAG_PAPT_MULTIPAGE` (0x115474 / 0x1154d4) do not touch the
+frame table: they enter the previously audited `0x114cc8` engine, which is class-gated to
+"xnu-taggable" XNU page types. So the XNU pmap/SPTM mapping interface gives XNU no route to
+write or retype SPTM-owned frame-table pages, and none to create frames other than RETYPE.
+- Also confirmed the three type-2 table allocations (`0xad510`: 1 page; `0xad518`: 6 pages) use
+the frame allocator with type 2, so the range tables are SPTM-owned like the main table.
+
+**4. Honest status / what remains unknown.**
+
+- No device run was performed; every statement above is static analysis of SPTM
+(`sptm.t8150.release.decompressed`) and XNU (`kernel_v57.raw`).
+- Not proven: whether any hardware/DMA route could touch SPTM-private pages (Terminus's
+public API only exposes XNU kernel-VA read/write; the ANE transport was not audited here).
+- Not enumerated: the 31 XNU RETYPE call-sites at function level (wrapper-level mapping only);
+moot for the FTE attack because the SPTM handler is the gate.
+- Not checked: per-type callbacks for every one of the 0x44 descriptors (only the count
+distribution and the types named above were inspected); some types do have non-default
+retype-in/out/precheck callbacks (18/22/14 types respectively).
+- The concrete dead end to avoid repeating: do not look for a static FTE address in the SPTM
+image, and do not apply the XNU slide `0x3da90000` to SPTM frame tables — there is no static
+FTE table, and its runtime address is a boot-argument-dependent linear-map VA in SPTM-private
+memory.
