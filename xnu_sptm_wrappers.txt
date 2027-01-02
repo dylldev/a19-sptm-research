@@ -1,0 +1,178 @@
+# XNU SPTM call wrappers, parsed from kernel_v57.raw (24B119)
+# Static VA mapping: outer fileset file_offset + 0xfffffe0007004000.
+# Standard wrappers (162) use the helper-prologue form; short (5) are slot0 cmds 0x18..0x1c;
+# special_domain (2) target domains 2/3; special_cmd (4) are router cmds 2/4/5/6.
+# callers = direct BL sites found by full-image BL scan (no indirect-call analysis).
+0xfffffe000b4e5bbc  type=special_domain target_domain=3  callers=3  caller_vas=0xfffffe000ac550b4 0xfffffe000ac55170 0xfffffe000ac55a4c
+0xfffffe000b4e5bf8  type=special_domain target_domain=2  callers=1  caller_vas=0xfffffe000b1fc7dc
+0xfffffe000b4e5c34  type=special_cmd router_cmd=4  callers=0  caller_vas=-
+0xfffffe000b4e5c54  type=special_cmd router_cmd=5  callers=0  caller_vas=-
+0xfffffe000b4e5c78  type=special_cmd router_cmd=6  callers=0  caller_vas=-
+0xfffffe000b4e5c9c  type=special_cmd router_cmd=2  callers=6  caller_vas=0xfffffe000ac0abbc 0xfffffe000ac0b5fc 0xfffffe000ac0b760 0xfffffe000ac0b9f8 0xfffffe000ac4f184 0xfffffe000ac4f9c4
+0xfffffe000b4e65d0  type=std slot=0 cmd=0x0  callers=1  caller_vas=0xfffffe000ae1e894
+0xfffffe000b4e660c  type=std slot=0 cmd=0x1  callers=31  caller_vas=0xfffffe000ac5d1b8 0xfffffe000ad99568 0xfffffe000ad9b1e8 0xfffffe000adf7cd4 0xfffffe000adf7ef4 0xfffffe000adf7f08 0xfffffe000adf7f6c 0xfffffe000adf7f80 0xfffffe000adf8838 0xfffffe000adf8888 0xfffffe000adfa4c4 0xfffffe000adfb014 0xfffffe000adfc15c 0xfffffe000adfc178 0xfffffe000adfc194 0xfffffe000adfc4d4 0xfffffe000adfccfc 0xfffffe000adfcd3c 0xfffffe000adfd104 0xfffffe000adfd8ac 0xfffffe000ae0b184 0xfffffe000ae0b3ec 0xfffffe000ae0ba34 0xfffffe000ae0ba9c 0xfffffe000ae0bc20 0xfffffe000ae0ec78 0xfffffe000ae20884 0xfffffe000ae20ae4 0xfffffe000ae46b78 0xfffffe000ae46bf8 0xfffffe000ae46cd4
+0xfffffe000b4e6648  type=std slot=0 cmd=0x2  callers=9  caller_vas=0xfffffe000adf8714 0xfffffe000adfb3d4 0xfffffe000adfba40 0xfffffe000adfc590 0xfffffe000adfc5b0 0xfffffe000adfc5dc 0xfffffe000ae04f08 0xfffffe000ae05260 0xfffffe000ae11fbc
+0xfffffe000b4e6684  type=std slot=0 cmd=0x3  callers=3  caller_vas=0xfffffe000adf7e14 0xfffffe000adfc520 0xfffffe000ae08ec4
+0xfffffe000b4e66c0  type=std slot=0 cmd=0x4  callers=3  caller_vas=0xfffffe000adfc62c 0xfffffe000adfd5cc 0xfffffe000adfde24
+0xfffffe000b4e66fc  type=std slot=0 cmd=0x5  callers=11  caller_vas=0xfffffe000ae00868 0xfffffe000ae00974 0xfffffe000ae00d88 0xfffffe000ae02ae0 0xfffffe000ae0373c 0xfffffe000ae03830 0xfffffe000ae03acc 0xfffffe000ae03c8c 0xfffffe000ae03ea8 0xfffffe000ae06acc 0xfffffe000ae06bec
+0xfffffe000b4e6738  type=std slot=0 cmd=0x6  callers=5  caller_vas=0xfffffe000adfa17c 0xfffffe000adfa22c 0xfffffe000ae02594 0xfffffe000ae02828 0xfffffe000ae03060
+0xfffffe000b4e6774  type=std slot=0 cmd=0x7  callers=3  caller_vas=0xfffffe000adf8d40 0xfffffe000ae05330 0xfffffe000ae120e8
+0xfffffe000b4e67b0  type=std slot=0 cmd=0x8  callers=1  caller_vas=0xfffffe000adfa920
+0xfffffe000b4e67ec  type=std slot=0 cmd=0x9  callers=1  caller_vas=0xfffffe000ae05f44
+0xfffffe000b4e6828  type=std slot=0 cmd=0x27  callers=1  caller_vas=0xfffffe000ae061c8
+0xfffffe000b4e6864  type=std slot=0 cmd=0xa  callers=1  caller_vas=0xfffffe000ae065dc
+0xfffffe000b4e68a0  type=std slot=0 cmd=0xb  callers=2  caller_vas=0xfffffe000ae058c8 0xfffffe000ae06d3c
+0xfffffe000b4e68dc  type=std slot=0 cmd=0xc  callers=9  caller_vas=0xfffffe000acd45c0 0xfffffe000ad68774 0xfffffe000ad687d4 0xfffffe000adbe978 0xfffffe000adbedd4 0xfffffe000ae09d88 0xfffffe000b1a2cb4 0xfffffe000b1aa0f4 0xfffffe000b1aa26c
+0xfffffe000b4e6918  type=std slot=0 cmd=0xd  callers=0  caller_vas=-
+0xfffffe000b4e6954  type=std slot=0 cmd=0xe  callers=1  caller_vas=0xfffffe000ae1edbc
+0xfffffe000b4e6990  type=std slot=0 cmd=0x14  callers=5  caller_vas=0xfffffe000ae11a1c 0xfffffe000ae11a4c 0xfffffe000ae11a94 0xfffffe000ae11ab0 0xfffffe000ae11ac8
+0xfffffe000b4e69cc  type=std slot=0 cmd=0xf  callers=0  caller_vas=-
+0xfffffe000b4e6a08  type=std slot=0 cmd=0x26  callers=0  caller_vas=-
+0xfffffe000b4e6a44  type=std slot=0 cmd=0x29  callers=2  caller_vas=0xfffffe000adfc91c 0xfffffe000adfcd54
+0xfffffe000b4e6a80  type=std slot=0 cmd=0x2a  callers=1  caller_vas=0xfffffe000adfd858
+0xfffffe000b4e6abc  type=std slot=0 cmd=0x2d  callers=0  caller_vas=-
+0xfffffe000b4e6af8  type=std slot=0 cmd=0x2e  callers=1  caller_vas=0xfffffe000b4ffe50
+0xfffffe000b4e6b34  type=std slot=0 cmd=0x30  callers=0  caller_vas=-
+0xfffffe000b4e6b70  type=std slot=0 cmd=0x2f  callers=0  caller_vas=-
+0xfffffe000b4e6bac  type=std slot=0 cmd=0x10  callers=1  caller_vas=0xfffffe000ae05a58
+0xfffffe000b4e6be8  type=std slot=0 cmd=0x11  callers=1  caller_vas=0xfffffe000ae05dbc
+0xfffffe000b4e6c24  type=std slot=0 cmd=0x12  callers=1  caller_vas=0xfffffe000b4ff834
+0xfffffe000b4e6c60  type=std slot=0 cmd=0x13  callers=1  caller_vas=0xfffffe000ae0e9a8
+0xfffffe000b4e6c9c  type=std slot=0 cmd=0x32  callers=1  caller_vas=0xfffffe000ae0e9e4
+0xfffffe000b4e6cd8  type=std slot=0 cmd=0x15  callers=10  caller_vas=0xfffffe000ae01990 0xfffffe000ae01fac 0xfffffe000ae024c8 0xfffffe000ae025e0 0xfffffe000ae03900 0xfffffe000ae039f8 0xfffffe000ae03dc4 0xfffffe000ae07294 0xfffffe000ae07b5c 0xfffffe000ae07d3c
+0xfffffe000b4e6d14  type=std slot=0 cmd=0x21  callers=1  caller_vas=0xfffffe000ae0bd20
+0xfffffe000b4e6d50  type=std slot=0 cmd=0x23  callers=2  caller_vas=0xfffffe000adfe72c 0xfffffe000adfe838
+0xfffffe000b4e6d8c  type=std slot=0 cmd=0x24  callers=2  caller_vas=0xfffffe000adfe73c 0xfffffe000adfe840
+0xfffffe000b4e6dc8  type=std slot=0 cmd=0x16  callers=0  caller_vas=-
+0xfffffe000b4e6e04  type=std slot=0 cmd=0x17  callers=0  caller_vas=-
+0xfffffe000b4e6e40  type=std slot=0 cmd=0x31  callers=0  caller_vas=-
+0xfffffe000b4e6e7c  type=std slot=0 cmd=0x25  callers=0  caller_vas=-
+0xfffffe000b4e6eb8  type=std slot=0 cmd=0x28  callers=1  caller_vas=0xfffffe000ae05c40
+0xfffffe000b4e6ef4  type=std slot=0 cmd=0x2b  callers=1  caller_vas=0xfffffe000adffe30
+0xfffffe000b4e6f30  type=std slot=0 cmd=0x2c  callers=1  caller_vas=0xfffffe000adffeec
+0xfffffe000b4e6f6c  type=std slot=0 cmd=0x1d  callers=0  caller_vas=-
+0xfffffe000b4e6fa8  type=std slot=0 cmd=0x1e  callers=0  caller_vas=-
+0xfffffe000b4e6fe4  type=std slot=0 cmd=0x1f  callers=0  caller_vas=-
+0xfffffe000b4e7020  type=std slot=0 cmd=0x20  callers=0  caller_vas=-
+0xfffffe000b4e705c  type=std slot=10 cmd=0x0  callers=0  caller_vas=-
+0xfffffe000b4e709c  type=std slot=10 cmd=0x1  callers=0  caller_vas=-
+0xfffffe000b4e70dc  type=std slot=10 cmd=0x2  callers=0  caller_vas=-
+0xfffffe000b4e711c  type=std slot=10 cmd=0x3  callers=0  caller_vas=-
+0xfffffe000b4e715c  type=std slot=10 cmd=0x4  callers=0  caller_vas=-
+0xfffffe000b4e719c  type=std slot=10 cmd=0x5  callers=0  caller_vas=-
+0xfffffe000b4e71dc  type=std slot=6 cmd=0x0  callers=1  caller_vas=0xfffffe000ae3bb50
+0xfffffe000b4e721c  type=std slot=6 cmd=0x1  callers=1  caller_vas=0xfffffe000ae3baa0
+0xfffffe000b4e725c  type=std slot=6 cmd=0x2  callers=1  caller_vas=0xfffffe000ae3baf4
+0xfffffe000b4e729c  type=std slot=6 cmd=0x3  callers=1  caller_vas=0xfffffe000ae3bcbc
+0xfffffe000b4e72dc  type=std slot=6 cmd=0x4  callers=1  caller_vas=0xfffffe000ae3bbbc
+0xfffffe000b4e731c  type=std slot=6 cmd=0x5  callers=1  caller_vas=0xfffffe000ae3bb88
+0xfffffe000b4e735c  type=std slot=6 cmd=0x6  callers=1  caller_vas=0xfffffe000ae3bba0
+0xfffffe000b4e739c  type=std slot=6 cmd=0x7  callers=1  caller_vas=0xfffffe000ae3bb94
+0xfffffe000b4e73dc  type=std slot=6 cmd=0x8  callers=1  caller_vas=0xfffffe000ae3b994
+0xfffffe000b4e741c  type=std slot=6 cmd=0x9  callers=1  caller_vas=0xfffffe000ae3bb48
+0xfffffe000b4e745c  type=std slot=3 cmd=0x0  callers=1  caller_vas=0xfffffe000ae342b4
+0xfffffe000b4e749c  type=std slot=3 cmd=0x1  callers=3  caller_vas=0xfffffe000ae329d4 0xfffffe000ae32a70 0xfffffe000ae32b14
+0xfffffe000b4e74dc  type=std slot=3 cmd=0x2  callers=3  caller_vas=0xfffffe000ae33bdc 0xfffffe000ae33c80 0xfffffe000ae33da0
+0xfffffe000b4e751c  type=std slot=3 cmd=0x3  callers=2  caller_vas=0xfffffe000ae330b0 0xfffffe000ae33184
+0xfffffe000b4e755c  type=std slot=3 cmd=0x4  callers=1  caller_vas=0xfffffe000ae3235c
+0xfffffe000b4e759c  type=std slot=3 cmd=0x5  callers=1  caller_vas=0xfffffe000ae3228c
+0xfffffe000b4e75dc  type=std slot=3 cmd=0x6  callers=1  caller_vas=0xfffffe000ae32318
+0xfffffe000b4e761c  type=std slot=3 cmd=0x7  callers=1  caller_vas=0xfffffe000ae32508
+0xfffffe000b4e765c  type=std slot=3 cmd=0x8  callers=1  caller_vas=0xfffffe000ae321d0
+0xfffffe000b4e769c  type=std slot=3 cmd=0x9  callers=1  caller_vas=0xfffffe000ae324f0
+0xfffffe000b4e76dc  type=std slot=3 cmd=0xa  callers=1  caller_vas=0xfffffe000ae32408
+0xfffffe000b4e771c  type=std slot=3 cmd=0xb  callers=1  caller_vas=0xfffffe000ae323d4
+0xfffffe000b4e775c  type=std slot=3 cmd=0xc  callers=1  caller_vas=0xfffffe000ae3222c
+0xfffffe000b4e779c  type=std slot=3 cmd=0xd  callers=1  caller_vas=0xfffffe000ae322b4
+0xfffffe000b4e77dc  type=std slot=3 cmd=0xe  callers=1  caller_vas=0xfffffe000ae323c4
+0xfffffe000b4e781c  type=std slot=3 cmd=0xf  callers=1  caller_vas=0xfffffe000ae32394
+0xfffffe000b4e785c  type=std slot=3 cmd=0x10  callers=1  caller_vas=0xfffffe000ae32490
+0xfffffe000b4e789c  type=std slot=3 cmd=0x11  callers=0  caller_vas=-
+0xfffffe000b4e78dc  type=std slot=3 cmd=0x12  callers=1  caller_vas=0xfffffe000ae32260
+0xfffffe000b4e791c  type=std slot=13 cmd=0x0  callers=2  caller_vas=0xfffffe000ae37c70 0xfffffe000ae37d3c
+0xfffffe000b4e795c  type=std slot=13 cmd=0x1  callers=2  caller_vas=0xfffffe000ae36480 0xfffffe000ae364f0
+0xfffffe000b4e799c  type=std slot=13 cmd=0x2  callers=3  caller_vas=0xfffffe000ae37654 0xfffffe000ae37704 0xfffffe000ae377e4
+0xfffffe000b4e79dc  type=std slot=13 cmd=0x3  callers=2  caller_vas=0xfffffe000ae369dc 0xfffffe000ae36a90
+0xfffffe000b4e7a1c  type=std slot=13 cmd=0x4  callers=1  caller_vas=0xfffffe000ae36084
+0xfffffe000b4e7a5c  type=std slot=13 cmd=0x5  callers=1  caller_vas=0xfffffe000ae35fa8
+0xfffffe000b4e7a9c  type=std slot=13 cmd=0x6  callers=1  caller_vas=0xfffffe000ae36110
+0xfffffe000b4e7adc  type=std slot=13 cmd=0x7  callers=1  caller_vas=0xfffffe000ae36168
+0xfffffe000b4e7b1c  type=std slot=13 cmd=0x8  callers=1  caller_vas=0xfffffe000ae35f64
+0xfffffe000b4e7b5c  type=std slot=13 cmd=0x9  callers=1  caller_vas=0xfffffe000ae36150
+0xfffffe000b4e7b9c  type=std slot=13 cmd=0xa  callers=1  caller_vas=0xfffffe000ae36054
+0xfffffe000b4e7bdc  type=std slot=13 cmd=0xb  callers=1  caller_vas=0xfffffe000ae35fdc
+0xfffffe000b4e7c1c  type=std slot=13 cmd=0xe  callers=1  caller_vas=0xfffffe000ae35e34
+0xfffffe000b4e7c5c  type=std slot=13 cmd=0xf  callers=1  caller_vas=0xfffffe000ae36234
+0xfffffe000b4e7c9c  type=std slot=13 cmd=0xc  callers=1  caller_vas=0xfffffe000ae360e0
+0xfffffe000b4e7cdc  type=std slot=13 cmd=0xd  callers=1  caller_vas=0xfffffe000ae35ef0
+0xfffffe000b4e7d1c  type=std slot=11 cmd=0x0  callers=0  caller_vas=-
+0xfffffe000b4e7d5c  type=std slot=11 cmd=0x1  callers=0  caller_vas=-
+0xfffffe000b4e7d9c  type=std slot=11 cmd=0x2  callers=0  caller_vas=-
+0xfffffe000b4e7ddc  type=std slot=11 cmd=0x3  callers=0  caller_vas=-
+0xfffffe000b4e7e1c  type=std slot=11 cmd=0x4  callers=0  caller_vas=-
+0xfffffe000b4e7e5c  type=std slot=11 cmd=0x5  callers=0  caller_vas=-
+0xfffffe000b4e7e9c  type=std slot=11 cmd=0x6  callers=0  caller_vas=-
+0xfffffe000b4e7edc  type=std slot=11 cmd=0x7  callers=0  caller_vas=-
+0xfffffe000b4e7f1c  type=std slot=11 cmd=0x8  callers=0  caller_vas=-
+0xfffffe000b4e7f5c  type=std slot=11 cmd=0x9  callers=0  caller_vas=-
+0xfffffe000b4e7f9c  type=std slot=11 cmd=0xa  callers=0  caller_vas=-
+0xfffffe000b4e7fdc  type=std slot=11 cmd=0xb  callers=0  caller_vas=-
+0xfffffe000b4e801c  type=std slot=11 cmd=0xc  callers=0  caller_vas=-
+0xfffffe000b4e805c  type=std slot=11 cmd=0xd  callers=0  caller_vas=-
+0xfffffe000b4e809c  type=std slot=11 cmd=0xe  callers=0  caller_vas=-
+0xfffffe000b4e80dc  type=std slot=11 cmd=0xf  callers=0  caller_vas=-
+0xfffffe000b4e811c  type=std slot=11 cmd=0x10  callers=0  caller_vas=-
+0xfffffe000b4e815c  type=std slot=11 cmd=0x11  callers=0  caller_vas=-
+0xfffffe000b4e819c  type=std slot=11 cmd=0x12  callers=0  caller_vas=-
+0xfffffe000b4e81dc  type=std slot=14 cmd=0x0  callers=1  caller_vas=0xfffffe000ae3a574
+0xfffffe000b4e821c  type=std slot=14 cmd=0x1  callers=2  caller_vas=0xfffffe000ae39108 0xfffffe000ae39180
+0xfffffe000b4e825c  type=std slot=14 cmd=0x2  callers=3  caller_vas=0xfffffe000ae39f48 0xfffffe000ae39fdc 0xfffffe000ae3a05c
+0xfffffe000b4e829c  type=std slot=14 cmd=0x3  callers=2  caller_vas=0xfffffe000ae395f0 0xfffffe000ae39674
+0xfffffe000b4e82dc  type=std slot=14 cmd=0x4  callers=1  caller_vas=0xfffffe000ae38b74
+0xfffffe000b4e831c  type=std slot=14 cmd=0x5  callers=1  caller_vas=0xfffffe000ae38a7c
+0xfffffe000b4e835c  type=std slot=14 cmd=0x6  callers=1  caller_vas=0xfffffe000ae38d88
+0xfffffe000b4e839c  type=std slot=14 cmd=0x7  callers=1  caller_vas=0xfffffe000ae38cc8
+0xfffffe000b4e83dc  type=std slot=14 cmd=0x8  callers=1  caller_vas=0xfffffe000ae38a30
+0xfffffe000b4e841c  type=std slot=14 cmd=0x9  callers=1  caller_vas=0xfffffe000ae38cb0
+0xfffffe000b4e845c  type=std slot=14 cmd=0xa  callers=1  caller_vas=0xfffffe000ae38b3c
+0xfffffe000b4e849c  type=std slot=14 cmd=0xb  callers=1  caller_vas=0xfffffe000ae38abc
+0xfffffe000b4e84dc  type=std slot=14 cmd=0xe  callers=1  caller_vas=0xfffffe000ae388ec
+0xfffffe000b4e851c  type=std slot=14 cmd=0xf  callers=1  caller_vas=0xfffffe000ae38e04
+0xfffffe000b4e855c  type=std slot=14 cmd=0xc  callers=1  caller_vas=0xfffffe000ae38bd8
+0xfffffe000b4e859c  type=std slot=14 cmd=0xd  callers=1  caller_vas=0xfffffe000ae389b4
+0xfffffe000b4e85dc  type=std slot=5 cmd=0x1  callers=1  caller_vas=0xfffffe000ae3b6fc
+0xfffffe000b4e861c  type=std slot=5 cmd=0x2  callers=1  caller_vas=0xfffffe000ae3b56c
+0xfffffe000b4e865c  type=std slot=5 cmd=0x0  callers=1  caller_vas=0xfffffe000ae3b44c
+0xfffffe000b4e869c  type=std slot=7 cmd=0x0  callers=1  caller_vas=0xfffffe000ae31c00
+0xfffffe000b4e86dc  type=std slot=7 cmd=0x1  callers=1  caller_vas=0xfffffe000ae3046c
+0xfffffe000b4e871c  type=std slot=7 cmd=0x2  callers=2  caller_vas=0xfffffe000ae314d0 0xfffffe000ae3156c
+0xfffffe000b4e875c  type=std slot=7 cmd=0x3  callers=2  caller_vas=0xfffffe000ae312a4 0xfffffe000ae312e8
+0xfffffe000b4e879c  type=std slot=7 cmd=0x4  callers=1  caller_vas=0xfffffe000ae31a70
+0xfffffe000b4e87dc  type=std slot=7 cmd=0x5  callers=1  caller_vas=0xfffffe000ae31a88
+0xfffffe000b4e881c  type=std slot=7 cmd=0x6  callers=1  caller_vas=0xfffffe000ae30430
+0xfffffe000b4e885c  type=std slot=7 cmd=0x7  callers=1  caller_vas=0xfffffe000ae30440
+0xfffffe000b4e889c  type=std slot=7 cmd=0x8  callers=1  caller_vas=0xfffffe000ae30ff0
+0xfffffe000b4e88dc  type=std slot=7 cmd=0x9  callers=1  caller_vas=0xfffffe000ae31008
+0xfffffe000b4e891c  type=std slot=7 cmd=0xa  callers=1  caller_vas=0xfffffe000ae3025c
+0xfffffe000b4e895c  type=std slot=7 cmd=0xb  callers=1  caller_vas=0xfffffe000ae3001c
+0xfffffe000b4e899c  type=std slot=7 cmd=0xc  callers=6  caller_vas=0xfffffe000ae31e8c 0xfffffe000ae31ea4 0xfffffe000ae31eb4 0xfffffe000ae31ec4 0xfffffe000ae31fbc 0xfffffe000ae31fc8
+0xfffffe000b4e89dc  type=std slot=7 cmd=0xd  callers=1  caller_vas=0xfffffe000adff2e4
+0xfffffe000b4e8a1c  type=short slot=0 cmd=0x18  callers=1  caller_vas=0xfffffe000ae1c9dc
+0xfffffe000b4e8a40  type=short slot=0 cmd=0x19  callers=1  caller_vas=0xfffffe000ae0aa74
+0xfffffe000b4e8a64  type=short slot=0 cmd=0x1a  callers=1  caller_vas=0xfffffe000adf668c
+0xfffffe000b4e8a88  type=short slot=0 cmd=0x1c  callers=0  caller_vas=-
+0xfffffe000b4e8aac  type=short slot=0 cmd=0x1b  callers=1  caller_vas=0xfffffe000ae0a998
+0xfffffe000b4e8ad0  type=std slot=9 cmd=0x0  callers=0  caller_vas=-
+0xfffffe000b4e8b10  type=std slot=9 cmd=0x1  callers=0  caller_vas=-
+0xfffffe000b4e8b50  type=std slot=9 cmd=0x2  callers=0  caller_vas=-
+0xfffffe000b4e8b90  type=std slot=9 cmd=0x3  callers=0  caller_vas=-
+0xfffffe000b4e8bd0  type=std slot=9 cmd=0x4  callers=0  caller_vas=-
+0xfffffe000b4e8c10  type=std slot=9 cmd=0x5  callers=0  caller_vas=-
+0xfffffe000b4e8c50  type=std slot=9 cmd=0x6  callers=0  caller_vas=-
+0xfffffe000b4e8c90  type=std slot=9 cmd=0x7  callers=0  caller_vas=-
+0xfffffe000b4e8cd0  type=std slot=9 cmd=0x8  callers=0  caller_vas=-
+0xfffffe000b4e8d10  type=std slot=9 cmd=0x9  callers=0  caller_vas=-
+0xfffffe000b4e8d50  type=std slot=9 cmd=0xa  callers=0  caller_vas=-
+0xfffffe000b4e8d90  type=std slot=9 cmd=0xb  callers=0  caller_vas=-
+0xfffffe000b4e8dd0  type=std slot=9 cmd=0xc  callers=0  caller_vas=-
+0xfffffe000b4e8e10  type=std slot=0 cmd=0x22  callers=0  caller_vas=-

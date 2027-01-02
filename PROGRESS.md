@@ -11971,3 +11971,198 @@ SK image not present in the extracted IPSW. (2) XNU-callable SPTM domain-1 cmd2/
 (`0x1048c0`, `0x104e30`, `0x104e0c`, `0x104dec`) and cmd0 path `0x104e50`/`0x103e88` need
 argument-validation audits. (3) Type-0x2e page ownership/aliasing and the `0x0f85dc`/`0x0f2918`
 path remain unresolved. Direct monitor-bypass odds remain ~5-10% until a reachable flaw is proven.
+
+---
+
+## 2027-01-02 (Mapped all 173 XNU->SPTM call wrappers and the group-slot/IOMMU map; T6000/T8020 groups 13/14 are unregistered and handlerless on this device; corrected SHART, q2-domain, and cmd5 hop-gate wording)
+
+This pass mapped the complete XNU-facing SPTM call surface and resolved the previously flagged
+slots-13/14 lead in the safe direction. No exploit was found. The full per-wrapper table (start VA,
+slot, command, direct BL caller count/list) is in `xnu_sptm_wrappers.txt`.
+
+**SPTM dispatch-slot names and IOMMU mode table (confirmed).**
+
+- A 20-entry group-descriptor slot-name lookup exists at `0xfffffff02701f648`; it has 16 named
+  entries and four trailing zero entries (16..19). The helper `0xfffffff0271031f0(slot)` accepts
+  `slot <= 0x13`, indexes the array, and returns the fallback string
+  `"INVALID_DISPATCH_TABLE_ID"` (at `0xfffffff027015eff`) for slots 16..19. The names are:
+  0 `XNU_BOOTSTRAP`, 1 `TXM_BOOTSTRAP`, 2 `SK_BOOTSTRAP`, 3 `T8110_DART_XNU`,
+  4 `T8110_DART_SK`, 5 `SART`, 6 `NVME`, 7 `UAT`, 8 `SHART`, 9 `CPUTRACE`, 10 `HIB`,
+  11 `GEN3_DART_XNU`, 12 `GEN3_DART_SK`, 13 `T6000_DART_XNU`, 14 `T8020_DART_XNU`,
+  15 `RESERVED2`. This matches every independently known slot: mode 5's primary/secondary tables
+  are slots 3/4 (`T8110_DART_XNU`/`_SK`), SART is slot 5, NVMe slot 6, UAT slot 7, CPUTRACE
+  slot 9, and the static HIB table is slot 10.
+- The IOMMU mode table at `0xfffffff0270ad3e8` has 9 entries (stride 0x20, descriptor pointer at
+  `+0x08`), matching the `IOMMU_ID_*` strings at `0xfffffff02712c90..0xfffffff02712d16` in
+  order: SHART, SART, NVME, UAT, DART_T8020, DART_T8110, DART_T6000, CPUTRACE, DART_GEN3.
+  Only five mode descriptors are populated:
+  - idx 1: `SART` desc `0xfffffff02701ef60`, slot 5, table `0xfffffff02701d458` (3 records).
+  - idx 2: `NVMe` desc `0xfffffff02701f030`, slot 6, table `0xfffffff02701ce38` (10 records).
+  - idx 3: `uat` desc `0xfffffff02701f128`, slot 7, table `0xfffffff02701c0d0` (14 records).
+  - idx 5: `t8110dart` desc `0xfffffff02701f2a8`, slot 3, `+0x40` table
+    `0xfffffff02701da58` (19 command slots, 18 populated; command `0x11` is a zero/NULL record
+    and command `0x12` is valid `DISABLE_ALL_INTERRUPTS`), `+0x48` secondary table
+    `0xfffffff02701e058` (4 SK records; registered at slot 4 with permissions 8).
+  - idx 7: `CPUTRACE` desc `0xfffffff02701f450`, slot 9, table `0xfffffff02701c838` (13 records).
+  - idx 0 (SHART), 4 (DART_T8020), 6 (DART_T6000), and 8 (DART_GEN3) are statically all zero.
+- The boot registration block at `0xfffffff0270fa8c8..0xfffffff0270fa8ec` calls `0x1026c0` only
+  for mode IDs 1, 2, 3, 5, and 7 — exactly the five populated descriptors. Combined with the
+  static group slots 0/1/2/10 in the group-descriptor array, the complete registered group set
+  on this image is **0,1,2,3,4,5,6,7,9,10**. Slots 8, 11, 12, 13, 14, and 15 remain zero in the
+  group-descriptor array and have no mode-registration path.
+- The SPTM image has only two occurrences each of the tokens `T6000`/`T8020`/`SHART` and three
+  of `GEN3` (the dispatch-name strings and `IOMMU_ID_*` strings); the full operation-table walk
+  finds no handler records for T6000/T8020/GEN3/SHART. T8110 has 68 occurrences and 22 populated
+  handler records (18 primary + 4 SK).
+
+**Full XNU->SPTM wrapper bank (confirmed).**
+
+- There are 173 call-wrapper functions in the outer `__TEXT_EXEC` span
+  `0xfffffe000b4e5bbc..0xfffffe000b4e8e10`, not just the handful previously known:
+  - 162 standard helper-prologue wrappers within `0xfffffe000b4e65d0..0xfffffe000b4e8e10`:
+    `pacibsp; stp x29,x30; mov x29,sp; bl 0xfffffe000ac0c018; mov x16,#cmd;
+    [movk x16,#slot,lsl#32]; ldrb global[0x7f15000+0x478]; custom opcode
+    (0x00201420 if 0, 0xd4e00000 if nonzero); bl 0xfffffe000ac0c084; retab`.
+  - 5 short slot-0 wrappers at `0xfffffe000b4e8a1c/8a40/8a64/8a88/8aac` for commands
+    `0x18/0x19/0x1a/0x1c/0x1b`; these lack the helper prologue and bring slot 0 to 51 wrappers
+    covering every command `0x00..0x32`.
+  - 2 target-domain wrappers: `0xfffffe000b4e5bbc` (domain 3/SK) and
+    `0xfffffe000b4e5bf8` (domain 2/TXM); both load x0..x7 from `[x1]` before the opcode.
+  - 4 router-command wrappers: `0xfffffe000b4e5c34` (cmd 4), `0xfffffe000b4e5c54` (cmd 5),
+    `0xfffffe000b4e5c78` (cmd 6), `0xfffffe000b4e5c9c` (cmd 2), each setting top byte 4/5/6/2.
+- Direct BL-caller counts from a full-image scan (indirect callers are not ruled out):
+  - slot 0 SPTM_FUNCTIONID: 51 wrappers, 35 with direct callers, 118 BL sites. Group 0 has
+    42 populated command records at `0x27022360` across 0..0x32; the nine NULL commands are
+    `0x16,0x17,0x1d,0x22,0x25,0x26,0x2f,0x30,0x31`, and **all nine of their wrappers have
+    zero direct BL callers**. The 16 uncalled slot-0 wrappers consist of those 9 plus 7
+    non-NULL commands (`0x0d,0x0f,0x1c,0x1e,0x1f,0x20,0x2d`).
+  - slot 3 T8110_DART_XNU: 19 wrappers cmds 0..0x12, 18 with direct callers (23 sites). Command
+    `0x11` is the only NULL table record and has 0 callers; command `0x12`
+    (`DISABLE_ALL_INTERRUPTS`) has 1 caller at `0xfffffe000ae32260`.
+  - slot 5 SART: 3 wrappers, all called (3 sites).
+  - slot 6 NVMe: 10 wrappers, all called (10 sites).
+  - slot 7 UAT: 14 wrappers cmds 0..0xd, all called (21 sites).
+  - slot 9 CPUTRACE: 13 wrappers, **0 direct BL callers** (group 9 is registered for XNU).
+  - slot 10 HIB: 6 wrappers, 0 direct BL callers (group 10 registered for domain 4/XNU_HIB).
+  - slot 11 GEN3_DART_XNU: 19 wrappers, 0 direct BL callers; group 11 is unregistered and the
+    SPTM image has no GEN3 handler records.
+  - slot 13 T6000_DART_XNU: 16 wrappers cmds 0..0xf, **all 16 called** (21 sites) in XNU
+    `t6000dart` code at `0xfffffe000ae35e34..0xfffffe000ae37d3c`; group 13 is unregistered and
+    the SPTM image has no T6000 handler records.
+  - slot 14 T8020_DART_XNU: 16 wrappers, **all 16 called** (20 sites) at
+    `0xfffffe000ae388ec..0xfffffe000ae3a574`; group 14 is unregistered and the SPTM image has no
+    T8020 handler records.
+  - special wrappers: the domain-3/SK wrapper has 3 direct sites
+    (`0xfffffe000ac550b4`, `0xfffffe000ac55170`, `0xfffffe000ac55a4c`), the domain-2/TXM wrapper
+    has 1 (`0xfffffe000b1fc7dc`), and the router-cmd-2 wrapper has 6
+    (`0xfffffe000ac0abbc`, `0xfffffe000ac0b5fc`, `0xfffffe000ac0b760`,
+    `0xfffffe000ac0b9f8`, `0xfffffe000ac4f184`, `0xfffffe000ac4f9c4`). The router-cmd-4/5/6
+    stubs have 0 direct BL callers; their invocation path is unresolved (indirect/exported
+    entry points are not ruled out).
+- The global byte at `0xfffffe0007f15000+0x478` selects between the two custom opcodes; both
+  paths exist in every wrapper.
+
+**Slots 13/14 lead resolved in the safe direction; corrections to earlier entries.**
+
+- The device tree's only `dart,*` compatible string is `dart,t8110` (23 occurrences of
+  `t8110`, one unique compatible); there are no `t6000`, `t8020`, `gen3`, or `shart` strings.
+  The kernelcache has only the `AppleT8110DART` DART kext personality with
+  `IONameMatch = dart,t8110`; no `AppleT6000DART`/`AppleT8020DART` kext identifier or
+  `dart,t6000`/`dart,t8020`/`dart,gen3`/`dart,shart` match was found. The `t6000dart.c`
+  driver strings and the slot-13/14 callers are still present in the shared kernelcache, but no
+  matching hardware is enumerated on this phone.
+- Even if that code ran, slots 13/14 have no SPTM mode descriptor, no group registration, no
+  domain-0 endpoint registration, and no handler table in the image; calls fail closed at the
+  group/permission lookup. This closes the "unexplained active XNU-callable SPTM groups 13/14"
+  lead as a not-live-on-this-device path.
+- **Correction to the 2026-12-30 capstone entry**: that entry described a "full sweep of every
+  IOMMU/DMA peripheral type on this chip — ... DART (all 4 hardware variants), CPUTrace, SHART".
+  SPTM's enum/name tables do reserve four DART variants (T8020, T8110, T6000, GEN3) and SHART,
+  but on this T8150 image only T8110 DART, SART, NVMe, UAT, and CPUTrace have populated mode
+  descriptors/handler tables and registered groups. T8020/T6000/GEN3/SHART have no populated
+  mode descriptor, no handler records, and no DT match; they are not live peripheral surfaces
+  on this device. (The negative audit of the live T8110/SART/NVMe/UAT/CPUTrace groups still
+  stands.)
+- **Correction to the 2027-01-01 dispatch-group entry**: "groups 3-9 are zero in the image and
+  are filled in at boot" should be narrowed to slots 3,4,5,6,7,9. Slot 8 (SHART) is never
+  filled because IOMMU mode 0 is NULL.
+
+**State-machine fields, cmd4/5/6 handoff, and hop-gate correction.**
+
+- Transition records at `0xfffffff02701f818` (state stride 0x1e0, event stride 0x20) contain:
+  `q0`=next-state byte; `q1`=authenticated action pointer (low32 file offset, used as
+  `braa x16,x17` with PAC modifier `0xd7e1` at `0x1039dc`); `q2` low byte written to
+  `perCPU+0xb00` at `0x1034dc`; `q3`=flags (bit0 endpoint permission check, bit1 hop gate,
+  bit2 return helper).
+- **Correction:** `q2` is the **source/current domain** for the transition, not the next
+  state's domain. It is stored to `perCPU+0xb00` before the endpoint permission lookup and
+  used there as the caller-domain index. Examples: state 5 (XNU) event 3 has q2=1, q3=3 and
+  action `0xfffffff0270b6038`; state 5 event 4 has q2=1, q3=1, action `0xfffffff0270b616c`;
+  state 8 (TXM) event 5 has q2=2; state 11 (SPTM) event 3 has q2=0, q3=1, action `0xb6038`;
+  state 13 event 8 has q2=1, q3=0, action `0xfffffff0270b66ac`. The previous entry's
+  "+0x10 is the next/current domain" wording should be read as current/source domain.
+- Domain-1 router handlers receive `x0=perCPU+0xb00`, `x1=callID`, `x2=hop context`:
+  - cmd4 `0xfffffff027104e30` loads `[x0+0x40]` (saved XNU x0) and stores it at `[x2+0xa8]`
+    (ELR slot), then dispatches event 8 (RESUME_SPTM).
+  - cmd5 `0xfffffff027104e0c` loads saved XNU x0/x1, stores x0 at `[x2+0xa8]`, and stores
+    **x1 into `[x0+0x40]`** before dispatching event 3 (CALL_TXM, fixed callID
+    `0x0002000000000000`). Because the bit-1 hop gate reads `perCPU+0xb40`, the cmd5 hop gate
+    validates **XNU's x1**, not x0; if it is FTE type 0x2e, the translated value replaces
+    `perCPU+0xb40` and CALL_TXM loads it into TXM's x0, while x1 remains the original XNU x1.
+    A direct target-domain-2 wrapper with no cmd5 shuffle leaves XNU's x0 in `perCPU+0xb40`,
+    so that path still requires x0 to be type 0x2e.
+  - cmd6 `0xfffffff027104dec` stores saved XNU x0 at `[x2+0xa8]` and dispatches event 4
+    (CALL_SK, fixed callID `0x0003000000000000`) with no argument shuffle and no hop gate;
+    CALL_SK reloads raw x0..x7 from `perCPU+0xb40`.
+  - cmd2 `0xfffffff0271048c0` calls `0xfffffff0271045b4` (CPU-id/global halfword CAS +
+    SCTLR_EL1 bit 59) and returns via `0xb6528`.
+- **Correction to the previous entry's type-0x2e statement:** the XNU path does not universally
+  require x0 to be type 0x2e. That is true for the direct TXM-wrapper/event-3 path; the cmd5
+  path validates x1 (moved into +0xb40), and event 4 has no hop gate.
+
+**Verified action bodies.**
+
+- `0xb6038` (CALL_TXM): sets ELR (`s3_6_c15_c10_6`) to the endpoint handler in x1, loads
+  x0..x7 from perCPU+0xb40, restores hop context x29/x30/x18 according to the hop index, saves
+  the EL1 state registers to perCPU+0x628.., sets SPSR 0x3c0, and `eret`s.
+- `0xb616c` (CALL_SK): sets ELR=x1, SPSR=0x3c5, zeroes x29/x30, calls `0x1040b8` on
+  perCPU+0xb00 to program HCR_EL2/HACR_EL2/VTTBR_EL2/HCRX_EL2/debug and TTBR*/CPACR/MAIR/TCR/
+  SCTLR/AMAIR_EL12 state, sets x16=callID, reloads x0..x7 from perCPU+0xb40, and `eret`s.
+- `0xb62ac` (CALL_SPTM): switches to SPTM stack/SP_EL0, restores x29/x30 from the hop context,
+  calls handler x1 with x0=callID (`blr x1`), dispatches event 5 to `0x103420`, and panics
+  (`mov x0,#0xdead; wfe`) if the dispatcher returns. `0xb6384` is the alternate re-entry
+  variant using the saved SP at perCPU+0x2c0+0xf8 and the `[perCPU+8]`/`[perCPU+0x10]` swap.
+- `0xb6528` (RETURN): requires hop count==1, decrements it to 0, restores x19..x30/d8..d15
+  from hop-1 context, restores ELR/sp_el0/`s3_6_c15_c10_3`, clears bit0 of
+  `s3_6_c15_c10_4`, loads x0..x7 from perCPU+0xb40, and ends with custom opcode
+  `0x00201400` at `0xb65e4`; XNU re-entry is at `0xb65e8`.
+- `0xb61cc` (exception action): restores x4..x30 and q0..q31 from perCPU+0x2c0+0x20/+0x120,
+  loads x0..x3 from +0, sets ELR from `[0x270ac4c8]`, SPSR=0x3c0, and `eret`s.
+- `0xb66ac` is the state-13 event-8 action (state 13 -> 11) and the state-13 event-10 action
+  (state 13 -> 20 panic path).
+
+**Type-0x2e descriptor and setup (verified raw fields).**
+
+- The frame-type descriptor table at `0xfffffff0270ae250` has stride 0x90; type `0x2e`'s
+  descriptor at `0xfffffff0270afc30` has `+0x00 = 0x0003000000010002`,
+  `+0x08 = 0x03460206acce55ed`, `+0x28 = 0`, `+0x30 = 0`, transition qwords `+0x40 = +0x48 = 0`,
+  and callbacks at `+0x38 = 0xfffffff0270fa368`, `+0x68 = 0xfffffff0270fa360`,
+  `+0x70 = 0xfffffff0270fa358`. (`+0x28/+0x30` zero means no IOMMU permission/max-mapping type;
+  the transition bitmap is empty.)
+- The six-entry translated-VA array at `0xfffffff0270ad150` is statically zero. The
+  `0xf85dc` setup path allocates six pairs of type-1/type-0x2e pages and stores the translated
+  VAs of the type-0x2e pages there; later it allocates type-2 pages and runs PAPT/DT setup.
+  Translation helper `0xf2918` either scans region table `0x27121ae0` (stride 0x18,
+  `{phys_base, virt_base, page_count}`) when flag bit 8 is set, or applies the linear
+  `(x0-[0x270ae218])+[0x270ad040]` mapping. References to `0x270ad150` occur at `0xd1830` and
+  `0xd1ba8`; adjacent slots are around `0x270ad1a0/1a8`.
+
+**Honest status.** No bypass. The live XNU-facing surface is now mapped as: XNU can directly
+call groups 0 (SPTM_FUNCTIONID), 3 (T8110_DART_XNU), 5 (SART), 6 (NVMe), 7 (UAT), and 9
+(CPUTRACE); group 4 is SK-only, group 1 is TXM, group 2 is SK, and group 10 is domain-4/HIB.
+Wrappers also exist for unregistered GEN3/T6000/T8020 groups (11/13/14), which fail closed.
+All live group handlers were audited previously and looked fail-closed; this pass found no new
+live handler set. The unresolved high-value questions remain type-0x2e page ownership/aliasing
+and whether XNU can legitimately reach the cmd5 hop-gate path (or direct TXM wrapper) with an
+attacker-influenced type-0x2e pointer, plus the still-unresolved SK binary/interface. Direct
+monitor-bypass odds remain ~5-10% until a reachable flaw is proven.
