@@ -11635,3 +11635,66 @@ proven by this pass.
   `0xa931c30` or the TXM cmd `0x34`/`0x35`/`0x2d` handlers have a
   validation/memory-safety flaw; and whether an unentitled user can reach the
   user client through a nonstandard path. No SPTM/TXM bypass is claimed.
+
+**Follow-up on the 9 Image4UserClient selectors and helper identities.**
+
+- Type lookup `0xa935ae4(state=&0xba70f70, type)` walks the manifest-property
+  array at `[state+0x48]` (count `[state+0x50]`, stride `0x78`, type field
+  `+0x14`) and returns the entry or 0.
+- Selector 0 (`0xa928f74`) **also** checks
+  `com.apple.private.img4.nonce-seed` (the earlier line only noted this for
+  selector 2); both selectors 0 and 2 return status 9 if the caller lacks it.
+  Selector 0 then calls `0xa936114`; selector 2 calls `0xa9361b4`.
+- Selectors 1 (`0xa929048`) and 3 (`0xa9291d4`) have no per-method entitlement
+  string in their action bodies; they look up the type via `0xa935ae4` and
+  fill the 64-byte structure output via `0xa936134` / `0xa936218`
+  respectively (status u16 + up to 0x36 bytes of data).
+- Selector 4 (`0xa92928c`) has no per-method entitlement check. It looks up the
+  type via `0xa935ae4`, calls `0xa936454(entry)`, then
+  `0xa939d48 -> 0xb1fc480` (TXM cmd `0x35`). `0xa936454` first calls
+  `0xa937994(type)`; if that returns 0 it sets bit 1 at `entry+0x19` (under a
+  lock helper `0xa935c08`), and if the bit changed tail-calls `0xa935f04`.
+  This is the only external-method selector found so far that mutates TXM state
+  without a selector-specific entitlement string; the only gate is the
+  user-client open entitlement plus `0xa937994`/`0xa935f04` behavior (not yet
+  mapped to an authorization policy).
+- Selectors 6 (`0xa929620`) and 7 (`0xa9296b4`) call the dynamic expert
+  returned by `0xa92b990`, at vtable `+0x118` with `w0=4`, and return/copy its
+  16-byte result (selector 7 requires the first u16 of structure input to be
+  4, checks the user length against the expert length, then copies out with
+  `0xa939c98`). Neither checks a per-method entitlement string in its body.
+- Helper identities from their GOT targets/call sites: `0xa9399f8` ->
+  `0xb39e694` is an allocator-like helper (`0xac93284` with flags `0x30000`
+  and a counter at `0xb87e5c0`), `0xa9399d8` -> `0xb39e7c4` is its free;
+  `0xa939c88` -> `0xae125d8` is the copyin-style helper used with
+  `(user_ptr, kernel_buf, len)` in `objectLoad`; `0xa939c98` -> `0xae13c70` is
+  the copyout-style helper used with `(kernel_ptr, user_ptr, len)` in selector
+  7. Both check the current thread/user map and reject lengths > `0x4000000`.
+  This means selector 7's user pointer is passed to a copyout helper, not
+  directly to `memcmp`. `0xa9399c8`/`0xa939a18`/`0xa939a28` ->
+  `0xb47c7ec`/`0xb47c85c`/`0xb47c768` are the current-task/task entitlement
+  checks (the latter takes an entitlement value).
+- `0xa939de8` -> `0xae0b724` is literally `mov w0,#0; ret`; the `tbnz w0,#0`
+  "in PPL context" branch in libImage4_V2 `set_nonce_digest`/`roll_nonce` is
+  therefore never taken from the static code, and the `0x84435a8` init flag
+  (set by iface0 `0xa92c1a0`) is the only gate on those interface functions.
+- `0xa939c78` -> `0xb1faeec` writes a state word and returns a status; both
+  iface0 and `objectLoad` call it before deciding whether to call the TXM
+  wrapper. Its exact policy meaning was not resolved.
+
+**Updated assessment of the Image4UserClient lead.**
+
+- The selectors do not reveal an unentitled path: opening the client still
+  requires one of the three strong task entitlements checked in
+  `initWithTask`. With kernel r/w those can be patched, but that is not an EL2
+  bypass.
+- Selector 4's nonce roll and selector 5's manifest/local-policy load reach
+  TXM commands `0x35` and the `0x2d`-family wrappers, so they remain the only
+  interesting bridge to TXM. Neither has shown an argument-validation or
+  authorization flaw in TXM yet; both concern Image4 anti-replay/trust policy,
+  not SPTM/TXM page protections or trust-cache memory permissions.
+- Selector 7's pointer is safely handled by the copyout helper, so that
+  suspected user-pointer dereference is not a bug.
+- Honest probability of this path producing an actual SPTM/TXM monitor bypass
+  remains low-to-moderate (~10-20%); it is an attack-surface map, not an
+  exploit.
