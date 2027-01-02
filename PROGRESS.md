@@ -12367,3 +12367,45 @@ working hypothesis carried into this pass, and the binary evidence below refutes
   would require auditing XNU's pmap/SPTM page-mapping interface and the actual runtime value
   of XNU's TTBR1. It only removes the shared-root shortcut. The type-0x2e ownership/aliasing
   and BootKC-rs/endpoint-table questions remain the concrete leads.
+- **Correction: the SPTM HFGRTR/HFGWTR constant 0xc0000000000000 does not trap TTBR access.**
+  - SPTM writes `0xc0000000000000` to both `hfgrtr_el2` and `hfgwtr_el2` at
+    `0xfffffff027104120`/`0xfffffff027104124`; the constant sets only bits 54 and 55.
+  - In the ARM field tables (Jon's Arm Reference, `AArch64-hfgrtr_el2` and
+    `AArch64-hfgwtr_el2`), bit 54 is `nSMPRI_EL1` and bit 55 is `nTPIDR2_EL0`; these are
+    "negative-sense" fields, where `0b0` traps and `0b1` does not trap.
+  - `TTBR0_EL1` is bit 36 and `TTBR1_EL1` is bit 37 in the same field tables; the constant
+    does not touch those bits, so it does not enable TTBR read/write trap by this mechanism.
+  - Local cross-check: immediately after the HFGRTR/HFGWTR writes, SPTM restores
+    `tpidr2_el0` (write 0 at `0xfffffff027104234`) and `smpri_el1` (write 0xff at
+    `0xfffffff027104244`), matching the two registers whose trap bits were disabled.
+  - A search of the kernel image for the MSR/MRS encodings of `ttbr0_el1`/`ttbr1_el1`
+    (`03 20 18 d5`, `23 20 18 d5`, `03 20 38 d5`, `23 20 38 d5`) found no direct MSR/MRS
+    sites; therefore no evidence was found that XNU writes those TTBR registers directly.
+  - Consequence: the earlier assumption that this constant trapped TTBR access is
+    retracted. The shared-TTBR1-root conclusion remains supported by the separate
+    `ttbr1_el12` save/restore, but the FGT-trap claim is wrong.
+- **Terminus `iphone18,3-24B119` profile: no socket carrier; public read/write uses the ANE sealed route.**
+  - The profile is present in `target_profile.m:488-549` (machine `iPhone18,3`, build
+    `24B119`) with capabilities `KRWCapabilityArbitraryMappedRead`,
+    `KRWCapabilityArbitraryMappedWrite`, `KRWCapabilityUnalignedBufferIO`,
+    `KRWCapabilityExactRelayRestore`, `KRWCapabilityCrossQwordIO`,
+    `KRWCapabilityCrossPageIO`, `KRWCapabilityNeighborPreserving`,
+    `KRWCapabilityNoTargetZero`, and `KRWCapabilityPersistentLifecycle`.
+  - The profile comment in `target_profile.m:489-496` claims runtime validation on
+    iPhone18,3/24B119.
+  - `kSocketTargets` in `krw.m:212-220` contains only `ipad16,1-24B156` and
+    `iphone12,8-24B156`; `supportsStableSocketCarrier()` is false for this profile.
+  - Public API routing: `krw_kreadbuf` dispatches to `cleanReadAtAddress` (sealed-read)
+    unless a bulk session is open; `krw_kwritebuf` dispatches to `cleanWriteAtAddress`
+    (sealed-exact) unless a bulk session is open.
+  - Address constraints: the public layer accepts arbitrary canonical kernel ranges;
+    the sealed path composes reads from 8-byte qwords (unaligned buffer IO is allowed; each
+    qword read needs 4-alignment and a 0x30 source guard), while exact/max/zero/observed
+    qword writes require 8-aligned addresses.
+  - `cleanWriteAtAddress` snapshots the touched qwords, merges only the requested bytes,
+    writes each changed qword exactly, verifies it, and rolls back on failure.
+  - `krw_info` for this profile reports `readableBase=0xffff800000000000`,
+    `readableSize=0x00007fffffffffff`, `primitiveReadSize=8`, `sourceGuardSize=0x30`,
+    and `bulkReadWindowSize=16` when no socket carrier is active.
+  - Uncertainty: this is static source analysis only; no device run was performed in
+    this pass.
